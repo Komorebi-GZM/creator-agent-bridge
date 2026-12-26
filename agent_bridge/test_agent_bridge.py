@@ -1490,3 +1490,47 @@ class WorkflowTests(unittest.TestCase):
             {"object_id": "spring-list:6:c05", "reason": "history_unverified"},
             result.errors,
         )
+
+    def test_malformed_typed_response_is_isolated_from_following_calls(self) -> None:
+        self.store.scenarios.clear()
+        for name in ("bad", "ok"):
+            self.store.scenarios[name] = bridge.Scenario(
+                "plan_invite_batch",
+                {"projectId": "spring", "creatorIds": ["c01"]},
+                None,
+            )
+        bad_row: Any = {"status": "sent", "body": "private_marker"}
+        adapter = Mock(
+            side_effect=[
+                bridge.InvitePlan((bad_row,), 0),
+                bridge.InvitePlan((bridge.PlanRow(1, "c01", "eligible", None),), 1),
+            ]
+        )
+        result = bridge.run_workflow(self.store, adapter)
+        self.assertEqual(adapter.call_count, 2)
+        self.assertEqual(result.errors[-1], {"object_id": "bad", "reason": "unknown"})
+        self.assertNotIn("private_marker", str(result))
+
+    def test_invalid_http_envelope_never_counts_as_success_or_retry_evidence(
+        self,
+    ) -> None:
+        broken: list[Any] = [
+            ("429", None, None),
+            (200, None, {"debug": "marker"}),
+            (429, True, None),
+            (429, -5, None),
+            (429, "marker", None),
+        ]
+        for status, delay, body in broken:
+            with self.subTest(status=status, delay=delay):
+                adapter = Mock(return_value=bridge.MockResponse(status, delay, body))
+                result = bridge.run_scenario(
+                    "s", self.store.scenarios["default"], self.store, adapter
+                )
+                self.assertNotIn("marker", repr(result))
+                self.assertNotIn("retry_after", result.errors[0])
+                (row,) = result.outputs
+                if status == 429:
+                    self.assertEqual(row["category"], "成本受限")
+                else:
+                    self.assertEqual(row["confidence"], 0)

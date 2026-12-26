@@ -828,14 +828,16 @@ def dispatch(
         raise RuleError("unknown") from None
     if isinstance(result, MockResponse):
         status = result.status
+        if type(status) is not int:
+            raise RuleError("unknown")
         if status in (401, 403, 429):
             raise RuleError(
                 f"http_{status}", result.retry_after if status == 429 else None
             )
-        if 200 <= status < 300 and result.raw_body is not None:
+        if 200 <= status < 300 and isinstance(result.raw_body, str):
             try:
                 json.loads(result.raw_body)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise RuleError("invalid_json") from None
         # Fault fixtures never supply a successful domain result.
         raise RuleError("unknown")
@@ -1030,7 +1032,15 @@ def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
     ids = params["creatorIds"]
     count = plan.unique_emails
     if (
-        len(plan.rows) != len(ids)
+        not isinstance(plan.rows, tuple)
+        or len(plan.rows) != len(ids)
+        or any(
+            not isinstance(r, PlanRow)
+            or type(r.line) is not int
+            or not isinstance(r.status, str)
+            or (r.reason is not None and not isinstance(r.reason, str))
+            for r in plan.rows
+        )
         or type(count) is not int
         or count != sum(r.status == "eligible" for r in plan.rows)
     ):
