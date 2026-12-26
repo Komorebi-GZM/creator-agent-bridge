@@ -1,15 +1,19 @@
-"""Local data boundary for the creator workflow (Python 3.12)."""
+"""Offline creator workflow and report CLI (Python 3.12)."""
 
+import argparse
 import json
 import re
+import sys
 from collections import Counter
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from math import isfinite
 from pathlib import Path
-from typing import Any
+from tempfile import NamedTemporaryFile
+from typing import Any, NoReturn
 
 type Row = dict[str, Any]
 
@@ -1170,3 +1174,131 @@ def run_workflow(
             )
         result.outputs.append(row)
     return result
+
+
+def render_report(result: WorkflowResult) -> str:
+    """Group verified outputs without revisiting raw fixtures or tool responses."""
+    groups = {
+        category: [row for row in result.outputs if row["category"] == category]
+        for category in Category
+    }
+    lines = [
+        "# 达人合作工作流报告",
+        "",
+        f"**{len(result.outputs)} 条结论** · **{len(result.errors)} 条异常记录** · 本地模拟",
+        "",
+        "按下一步行动分组。计划和草稿均未执行，历史记录单独说明。",
+        "",
+        "| " + " | ".join(Category) + " |",
+        "| " + " | ".join("---:" for _ in Category) + " |",
+        "| " + " | ".join(str(len(rows)) for rows in groups.values()) + " |",
+    ]
+    for category, rows in groups.items():
+        lines.extend(["", f"## {category}（{len(rows)}）"])
+        for row in rows:
+            facts = "、".join(
+                f"`{fact['source']}[{fact['object_id']}].{fact['field']}={fact['value']}`"
+                for fact in row["evidence"]
+            )
+            blockers = "、".join(f"`{code}`" for code in row["blockers"])
+            lines.extend(
+                [
+                    "",
+                    f"### `{row['object_id']}`",
+                    "",
+                    row["conclusion"],
+                    "",
+                    f"- **下一步** {row['recommended_next_action']}",
+                    f"- **证据** {facts or '无可核实证据'}",
+                    f"- 置信度 {row['confidence']} · 阻塞码 {blockers or '无'}",
+                ]
+            )
+    return "\n".join(lines) + "\n"
+
+
+def render_errors(result: WorkflowResult) -> str:
+    return "".join(
+        json.dumps(issue, ensure_ascii=False, sort_keys=True) + "\n"
+        for issue in result.errors
+    )
+
+
+def _publish(
+    source: Path, directories: tuple[Path, ...], report: bytes, log: bytes
+) -> None:
+    """Prepare every copy first. Replacement is atomic per file only."""
+    targets: dict[Path, bytes] = {}
+    for directory in directories:
+        if directory.is_symlink():
+            raise OSError("unsafe_output")
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, data in (("report.md", report), ("errors.log", log)):
+            target = directory / name
+            if target.is_symlink() or target.resolve() == source.resolve():
+                raise OSError("unsafe_output")
+            if target.exists() and (
+                not target.is_file() or (source.exists() and target.samefile(source))
+            ):
+                raise OSError("unsafe_output")
+            targets[target] = data
+
+    staged = []
+    with ExitStack() as cleanup:
+        for target, data in targets.items():
+            with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+                temp = Path(stream.name)
+                cleanup.callback(temp.unlink, missing_ok=True)
+                stream.write(data)
+            staged.append((temp, target))
+        for temp, target in staged:
+            temp.replace(target)
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # argparse's default message may include the rejected argument itself.
+        self.exit(2, "参数有误，请使用 --help 查看用法。\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _Parser(
+        prog="agent_bridge",
+        allow_abbrev=False,
+        description="离线生成达人合作报告与错误日志。",
+    )
+    parser.add_argument(
+        "--fixtures",
+        metavar="FILE",
+        help="自定义 JSON 输入文件，须同时指定 --output-dir",
+    )
+    parser.add_argument(
+        "--output-dir", metavar="DIR", help="只向指定目录写入一套报告与日志"
+    )
+    args = parser.parse_args(argv)
+    package = Path(__file__).resolve().parent
+    if (
+        args.fixtures == ""
+        or args.output_dir == ""
+        or (args.fixtures and not args.output_dir)
+    ):
+        parser.error("invalid paths")
+    source = (
+        Path(args.fixtures) if args.fixtures else package / "fixtures" / "fixtures.json"
+    )
+    directories = (
+        (Path(args.output_dir),) if args.output_dir else (package.parent, package)
+    )
+    result = run_workflow(load_fixtures(source))
+    report = render_report(result).encode("utf-8")
+    log = render_errors(result).encode("utf-8")
+    try:
+        _publish(source, directories, report, log)
+    except (OSError, RuntimeError):
+        print("输出失败，请核查目标目录与文件，重跑并核对全部副本。", file=sys.stderr)
+        return 1
+    print(f"完成，共 {len(result.outputs)} 条结论，{len(result.errors)} 条异常记录。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

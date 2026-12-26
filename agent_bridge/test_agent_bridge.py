@@ -1,6 +1,9 @@
 """Offline checks against the same fixture boundary used by the workflow."""
 
 import json
+import shutil
+import subprocess
+import sys
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1671,3 +1674,211 @@ class WorkflowTests(unittest.TestCase):
             all(f["object_id"] == last["object_id"] for f in last["evidence"])
         )
         self.assertNotIn("private_marker", repr(result))
+
+
+class CommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.cwd = Path(folder.name)
+        self.root = self.cwd / "答卷 copy"
+        self.package = self.root / "agent_bridge"
+        self.script = self.package / "agent_bridge.py"
+        self.sample = self.package / "fixtures" / "fixtures.json"
+        self.sample.parent.mkdir(parents=True)
+        shutil.copyfile(bridge.__file__, self.script)
+        shutil.copyfile(SAMPLE, self.sample)
+
+    def invoke(self, *args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [sys.executable, "-I", "-S", str(self.script), *args],
+            cwd=self.cwd,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+
+    def test_default_uses_script_location_and_writes_identical_pairs(self) -> None:
+        run = self.invoke()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stderr, b"")
+        for name in ("report.md", "errors.log"):
+            self.assertTrue((self.root / name).is_file(), name)
+            data = (self.root / name).read_bytes()
+            self.assertTrue(data.endswith(b"\n"))
+            self.assertNotIn(b"\r", data)
+            self.assertEqual(data, (self.package / name).read_bytes())
+            self.assertFalse((self.cwd / name).exists())
+        report = (self.root / "report.md").read_text(encoding="utf-8")
+        self.assertIn("quote-ready", report)
+        self.assertIn("需重试", report)
+        for code in ("missing_field", "invalid_json", "429", "401", "403"):
+            self.assertIn(code, (self.root / "errors.log").read_text(encoding="utf-8"))
+
+    def test_help_and_usage_errors_never_write_files_or_echo_unknown_arguments(
+        self,
+    ) -> None:
+        help_run = self.invoke("--help")
+        self.assertEqual(help_run.returncode, 0)
+        self.assertIn(b"--fixtures", help_run.stdout)
+        self.assertIn(b"--output-dir", help_run.stdout)
+        for args in (
+            ("--token=private_marker",),
+            ("--output-dir",),
+            ("--fixtures",),
+            ("--out", "private_marker"),
+        ):
+            with self.subTest(args=args):
+                run = self.invoke(*args)
+                self.assertEqual(run.returncode, 2)
+                self.assertNotIn(b"private_marker", run.stderr + run.stdout)
+                self.assertNotIn(b"Traceback", run.stderr)
+                self.assertFalse((self.root / "report.md").exists())
+                self.assertFalse((self.package / "errors.log").exists())
+
+    def test_report_groups_all_rows_and_retains_their_evidence_and_actions(
+        self,
+    ) -> None:
+        result = bridge.run_workflow(bridge.load_fixtures(self.sample))
+        report = bridge.render_report(result)
+        self.assertIn("33 条结论", report)
+        self.assertIn("5 条异常记录", report)
+        headings = [line for line in report.splitlines() if line.startswith("## ")]
+        self.assertEqual(
+            headings,
+            [
+                "## 越权拒绝（1）",
+                "## 成本受限（1）",
+                "## 需补信息（11）",
+                "## 需人确认（4）",
+                "## 可推进（16）",
+            ],
+        )
+        for group in bridge.Category:
+            section = report.split(f"## {group}（", 1)[1].split("\n## ", 1)[0]
+            rows = [r for r in result.outputs if r["category"] == group]
+            parts = section.split("\n### ")[1:]
+            self.assertEqual(len(parts), len(rows))
+            for part, row in zip(parts, rows, strict=True):
+                self.assertTrue(part.startswith(f"`{row['object_id']}`"))
+                self.assertIn(row["conclusion"], part)
+                self.assertIn(row["recommended_next_action"], part)
+                self.assertIn(f"置信度 {row['confidence']}", part)
+                for fact in row["evidence"]:
+                    self.assertIn(
+                        f"{fact['source']}[{fact['object_id']}].{fact['field']}={fact['value']}",
+                        part,
+                    )
+                for code in row["blockers"]:
+                    self.assertIn(f"`{code}`", part)
+
+    def test_empty_results_and_no_evidence_are_explicit(self) -> None:
+        report = bridge.render_report(bridge.WorkflowResult())
+        self.assertEqual(report.count("（0）"), 5)
+        self.assertIn("0 条结论", report)
+        store = bridge.load_fixtures(self.sample)
+        unknown = bridge.run_scenario(
+            "s", store.scenarios["default"], store, Mock(side_effect=OSError("private"))
+        )
+        text = bridge.render_report(unknown)
+        self.assertIn("置信度 0", text)
+        self.assertIn("无可核实证据", text)
+        self.assertNotIn("private", text)
+
+    def test_errors_are_independent_json_lines_and_no_errors_mean_zero_bytes(
+        self,
+    ) -> None:
+        result = bridge.run_workflow(bridge.load_fixtures(self.sample))
+        log = bridge.render_errors(result)
+        self.assertEqual([json.loads(line) for line in log.splitlines()], result.errors)
+        self.assertEqual(log.count("\n"), 5)
+        self.assertEqual(bridge.render_errors(bridge.WorkflowResult()), "")
+
+    def test_custom_input_requires_explicit_output_directory(self) -> None:
+        for args in (
+            ("--fixtures", str(self.sample)),
+            ("--fixtures", "", "--output-dir", "work"),
+            ("--output-dir", ""),
+        ):
+            with self.subTest(args=args):
+                run = self.invoke(*args)
+                self.assertEqual(run.returncode, 2)
+                self.assertFalse((self.root / "report.md").exists())
+                self.assertFalse((self.package / "report.md").exists())
+                self.assertFalse((self.cwd / "report.md").exists())
+
+    def test_independent_default_replays_and_custom_input_are_isolated(self) -> None:
+        for path in ("first", "nested/输出"):
+            run = self.invoke("--output-dir", path)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("33 条结论", run.stdout.decode())
+            self.assertIn("5 条异常记录", run.stdout.decode())
+        for name in ("report.md", "errors.log"):
+            self.assertEqual(
+                (self.cwd / "first" / name).read_bytes(),
+                (self.cwd / "nested/输出" / name).read_bytes(),
+            )
+        custom = self.cwd / "空数据.json"
+        custom.write_text(json.dumps(document()), encoding="utf-8")
+        run = self.invoke("--fixtures", custom.name, "--output-dir", "first")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(
+            "0 条结论", (self.cwd / "first/report.md").read_text(encoding="utf-8")
+        )
+        self.assertEqual((self.cwd / "first/errors.log").read_bytes(), b"")
+        self.assertFalse((self.root / "report.md").exists())
+        self.assertFalse((self.package / "errors.log").exists())
+        self.assertEqual(self.sample.read_bytes(), SAMPLE.read_bytes())
+
+    def test_never_replace_input_even_when_named_like_an_output(self) -> None:
+        for name in ("report.md", "errors.log"):
+            with self.subTest(name=name):
+                dest = self.cwd / ("saved-" + name)
+                dest.mkdir()
+                source = dest / name
+                shutil.copyfile(self.sample, source)
+                run = self.invoke("--fixtures", str(source), "--output-dir", str(dest))
+                self.assertEqual(run.returncode, 1)
+                self.assertEqual(source.read_bytes(), self.sample.read_bytes())
+                self.assertEqual(list(dest.iterdir()), [source])
+                self.assertNotIn(str(dest).encode(), run.stderr)
+
+    def test_output_link_and_directory_conflicts_leave_all_previous_files_intact(
+        self,
+    ) -> None:
+        original = self.cwd / "private_marker"
+        original.write_bytes(b"do not replace")
+        (self.root / "report.md").write_bytes(b"previous")
+        (self.package / "errors.log").symlink_to(original)
+        run = self.invoke()
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("重跑", run.stderr.decode())
+        self.assertNotIn(b"private_marker", run.stderr)
+        self.assertEqual(original.read_bytes(), b"do not replace")
+        self.assertEqual((self.root / "report.md").read_bytes(), b"previous")
+        self.assertFalse((self.root / "errors.log").exists())
+        self.assertFalse((self.package / "report.md").exists())
+        self.assertTrue((self.package / "errors.log").is_symlink())
+        conflict = self.cwd / "conflict"
+        (conflict / "errors.log").mkdir(parents=True)
+        run = self.invoke("--output-dir", str(conflict))
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn(b"Traceback", run.stderr)
+        self.assertEqual(list(conflict.iterdir()), [conflict / "errors.log"])
+
+    def test_unwritable_output_and_linked_directory_fail_without_path_disclosure(
+        self,
+    ) -> None:
+        file = self.cwd / "private_marker"
+        file.write_bytes(b"previous")
+        linked = self.cwd / "private_marker_link"
+        linked.symlink_to(self.package, target_is_directory=True)
+        for path in (file, linked):
+            with self.subTest(path=path):
+                run = self.invoke("--output-dir", str(path))
+                self.assertEqual(run.returncode, 1)
+                self.assertFalse(run.stdout)
+                self.assertNotIn(b"private_marker", run.stderr)
+                self.assertNotIn(b"Traceback", run.stderr)
+                self.assertFalse((self.package / "report.md").exists())
+        self.assertEqual(file.read_bytes(), b"previous")
