@@ -13,8 +13,9 @@
      - 同输入连跑两次 `report.md` 的逐字节确定性比对（`--compare-reports`）。
    - [test_check_delivery_gates.py](./test_check_delivery_gates.py)：针对 `check_delivery_gates.py` 本身的单元测试，确保 QA 工具自身无误报/漏报。
 
-2. **后续阶段（契约冻结后）——独立对抗黑盒测试套件**：
-   - 待研发方冻结契约并提供候选 Commit SHA 后，将在本目录新增按冻结接口适配的对抗测试脚本（覆盖 [adversarial-cases.md](../adversarial-cases.md) 中的 15 类用例），在隔离临时副本中运行，绝不改动研发方源码。
+2. **独立对抗与契约核验脚本**：
+   - [verify_qa1_contracts.py](./verify_qa1_contracts.py)：QA-1 独立核验脚本（Python 3.12 + `jsonschema 4.26.0`），从解压快照的 `answer.md` 中直接提取 4 份 Draft 2020-12 Schema 与边界用例，执行 66 组独立正反例对抗验证及第 1 题结构/字数检查。
+   - [verify_qa2_adversarial.py](./verify_qa2_adversarial.py)：QA-2 独立黑盒对抗测试脚本，在隔离 `git archive` 快照上执行 `-I -S` 确定性复跑、33 条输出跨 Schema 交叉验证、策略绕过变体探测、200/1000 数量边界压测、上游凭据注入脱敏与 CLI 异常路径攻防。
 
 ## 使用方式（Python 3.12）
 
