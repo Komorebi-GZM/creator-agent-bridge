@@ -1,0 +1,81 @@
+# 达人合作工作流 · 本地运行指南
+
+读取[虚构样例](fixtures/fixtures.json)，通过三个本地工具筛选达人、制定邀请计划、起草议价措辞，并解释已有邀请记录。程序不联网，不调用真实模型，不发信、不提交报价、不扣费。
+
+[查看默认报告](report.md) · [查看错误日志](errors.log) · [查看权限和工具契约](../answer.md)
+
+## 运行与复验
+
+使用 **Python 3.12**，运行与单测均只依赖标准库。以下命令从仓库根目录执行。若解释器名称为 `python`，先核对版本再替换命令中的 `python3.12`。
+
+```bash
+python3.12 --version
+python3.12 agent_bridge/agent_bridge.py
+python3.12 -I -S -m unittest discover -s agent_bridge -p 'test_*.py' -v
+```
+
+无参数运行会按脚本位置找到样例，覆盖仓库根目录和 `agent_bridge/` 内各自的 `report.md` 与 `errors.log`。四份文件均由程序生成。用以下命令在两个临时目录复现结果，保留原副本。`mktemp` 和 `cmp` 只用于在 macOS 或 Linux 上复核。
+
+```bash
+a=$(mktemp -d)
+b=$(mktemp -d)
+python3.12 -I -S agent_bridge/agent_bridge.py --output-dir "$a"
+python3.12 -I -S agent_bridge/agent_bridge.py --fixtures agent_bridge/fixtures/fixtures.json --output-dir "$b"
+cmp "$a/report.md" "$b/report.md"
+cmp "$a/errors.log" "$b/errors.log"
+cmp "$a/report.md" report.md
+cmp "$a/errors.log" errors.log
+cmp report.md agent_bridge/report.md
+cmp errors.log agent_bridge/errors.log
+```
+
+- `--fixtures FILE` 接受单个 UTF-8 JSON 文件，须同时指定 `--output-dir DIR`。替换第二次命令的输入路径即可测试其他数据。
+- `--output-dir DIR` 仅在指定目录生成一套文件，目录不存在时创建。相对路径从当前工作目录解析。请使用专用目录，同名文件会被替换。
+- `--help` 显示参数。输入与输出路径不能指向同一文件。输出目录本身及目标文件不能是符号链接。程序先备齐临时文件再逐个替换，单个文件替换具有原子性。替换过程中若发生故障，请重跑并核对整套文件。
+
+| 退出码 | 含义 | 如何处理 |
+|---|---|---|
+| `0` | 运行完成，可能存在已隔离的记录或场景错误 | 同时阅读报告和日志。`--help` 也返回 0 |
+| `1` | 输入整体不可用或写入失败 | 输入失败且输出可写时，用失败说明和错误日志替换旧结果。写入失败时以终端提示为准，不能依赖残留文件 |
+| `2` | 参数错误 | 检查用法，未生成文件 |
+
+## 如何读结果
+
+报告按下一步行动分五组，组内保留处理顺序。同一计划的摘要和各行可能分布在不同组，按场景标识搜索即可汇总。证据写为 `来源[对象].字段=值`。置信度 1、0.5、0 分别表示直接证据、部分证据、无法核实。没有证据时不能给出肯定结论。
+
+例如 `spring-list:4:c03` 表示 `spring-list` 第 4 行的达人 `c03`。有联系方式仍可能缺少有效邮箱。默认报告中这一行归入「需补信息」。
+
+```text
+无有效邮箱，已跳过。
+```
+
+`errors.log` 采用 JSON Lines，每行一条安全记录。没有错误时文件为零字节。下例说明调用方需要按服务端返回的秒数退避。
+
+```json
+{"object_id": "busy", "reason": "http_429", "retry_after": 15}
+```
+
+已有邀请 `i5` 的投递预算耗尽属于业务记录，保留 `failed` 和 `drain_budget_exceeded`，需由服务端下轮重试。请勿再建邀请。`queued` 只证明入队，`sent` 也不能证明送达。
+
+## 输入与替换边界
+
+- 文件内的 `metadata.referenceTime` 必须带时区。七个数组分别为 `creators`、`serverContacts`、`projects`、`negotiationThreads`、`invitationResults`、`scenarios`、`mockResponses`，可为空。关联字段和示例见 [fixtures.json](fixtures/fixtures.json)。
+- 样例模拟已按单一品牌隔离的免费缓存。邮箱只供模拟服务端内部解析。模型不能传收件人、授权、余额或写入指令。超 1000 行不生成计划，超过 200 个不同有效邮箱时保留分析、暂停整批。
+- `run_workflow` 可注入 `call_tool(tool_name, params)`。默认使用 `LocalTools.call_tool`，由场景的 `mockResponseId` 绑定可选故障。未来 HTTPS 适配器须在受信环境鉴权、校验归属及返回数据，并转换为相同的结果类型。离线样例只说明重试责任，不实际等待。
+- 普通标识保留原值。特殊、过长或疑似凭据的标识在展示时改用序号或行号。定位符只在相同输入顺序下稳定。测试数据请使用虚构标识，不要放入任何真实凭据。
+
+## 默认样例实测
+
+Python 3.12.13 下，普通运行和 `-I -S` 隔离运行均返回 0。终端输出为
+
+```text
+完成，共 33 条结论，5 条异常记录。
+```
+
+| 越权拒绝 | 成本受限 | 需补信息 | 需人确认 | 可推进 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 11 | 4 | 16 |
+
+12 个工具场景中，`china` 命中 8 位达人，`spring-list` 的 9 行计划有 3 个不同有效邮箱。5 条异常分别为缺字段、429、401、403 和 JSON 解析失败。后续 `quote-ready` 仍生成待确认草稿。
+
+以上为开发环境实际运行结果。自动化复验通过 113 项单测，两个独立目录和两处默认副本的报告、日志分别逐字节相同。数据均为虚构，未验证生产接口、真实投递或计费。提交人本人独立运行及核对范围待交付前确认。
