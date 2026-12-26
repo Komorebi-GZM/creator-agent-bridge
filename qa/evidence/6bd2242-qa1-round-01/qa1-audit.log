@@ -1,0 +1,27 @@
+=== QA-1 SNAPSHOT VERIFICATION ===
+2026-12-26T17:01:12Z
+Python 3.12.13
+cbb161bd746e354efaa5e2836803ce96fae3dcde8ad0a6d38eaaf2c2c7a1d101  /Users/komorebi/projects/实习笔试题目/evidence/acceptance/6bd22421bf8cf45362d5ed4b2543d70e40fea150.zip
+File Name                                             Modified             Size
+.gitignore                                     2026-12-26 23:46:54          340
+answer.md                                      2026-12-26 23:46:54        19440
+=== UNPACKED FILES ===
+/tmp/qa1-6bd2242-sQGgvX/.gitignore
+/tmp/qa1-6bd2242-sQGgvX/answer.md
+=== QA-1 INDEPENDENT CONTRACT & SCHEMA AUDIT ===
+[PASS] Q1.1 clarification questions: 6 (<=6)
+[PASS] Q1.2 task table covers all 5 columns and 4 layers
+[PASS] Q1.3 covers all 3 tiers and all 7 explicitly named items
+[WARN] Q1.3 rule-citation column references '第四题' instead of platform rule section (业务背景/二.1~二.4)
+[PASS] Q1.4 sync message length: 88 chars incl. spaces/punct (84 excl. spaces) <= 150
+[PASS] All 4 JSON Schemas are valid Draft 2020-12 schemas
+[PASS] agent_output category enum matches exact 5 required categories
+[PASS] screen_creators independent adversarial matrix: 19/19
+[PASS] plan_invite_batch independent adversarial matrix: 16/16
+[PASS] draft_negotiation independent adversarial matrix: 10/10
+[PASS] agent_output independent adversarial matrix: 21/21
+[PASS] Boundary Case A input rejected by tool schema; Case A & B outputs pass agent_output schema
+[WARN] Case B conclusion starts with '没有全部发出', which can imply partial send even though 0/2 rows (skipped + duplicate) were sent in this batch
+[INFO] agent_output fact oneOf allows source=invitation with reason=already_invited (minor over-permissiveness; already_invited is a plan reason)
+=== QA-1 SECRET SCAN ON SNAPSHOT ===
+[PASS] GATE-SEC-CONTENT: 快照文本文件未检出高置信度密钥或硬编码 Token

@@ -1,0 +1,306 @@
+=== GIT AUDIT (creator-agent-bridge @ 9100fbc) ===
+commit 9100fbca6300cb7a60cb8f1030f60e3a3cc6e79e (HEAD -> feat/cli-delivery)
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:53:58 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:53:58 2026 +0800
+
+    docs(cli): 说明命令、退出码、复验步骤和样例实测范围
+    
+    从独立暂存快照执行 README 的两组命令，核对示例、链接和两处副本。标明模拟边界和仍待提交人独立核对的内容。
+
+ agent_bridge/README.md | 81 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 81 insertions(+)
+
+commit 776794718159b61b9b4d4f3409cd34502cc9cb80
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:52:40 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:52:40 2026 +0800
+
+    chore(outputs): 收录默认样例生成的两套报告和错误日志
+    
+    使用 Python 3.12.13 直接生成 33 条分类结论和 5 条脱敏异常。普通与隔离模式、独立输出目录和两处默认副本均逐字节一致。
+
+ agent_bridge/errors.log |   5 +
+ agent_bridge/report.md  | 283 ++++++++++++++++++++++++++++++++++++++++++++++++
+ errors.log              |   5 +
+ report.md               | 283 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 576 insertions(+)
+
+commit d2c975fdabe7bdc1711afaeb9b1af0c46162d9de
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:51:53 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:51:53 2026 +0800
+
+    fix(cli): 输入损坏时刷新失败报告并脱敏退出
+    
+    回归覆盖旧成功报告残留、循环输入链接、深层 JSON 和故障恢复。模拟第四份临时文件写入失败，确认旧副本保留且临时文件清理完成。113 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      |  33 +++++++--
+ agent_bridge/test_agent_bridge.py | 146 +++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 172 insertions(+), 7 deletions(-)
+
+commit 3cf4e346e9862cfb03f72e28ae2cf358513d68b9
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:50:14 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:50:14 2026 +0800
+
+    feat(cli): 按五类生成报告与逐行错误日志并隔离自定义输出
+    
+    从脚本位置定位样例，默认生成两套相同字节。自定义输入要求指定输出目录，检查冲突与符号链接，预备所有临时文件后逐个替换。108 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 136 +++++++++++++++++++++++-
+ agent_bridge/test_agent_bridge.py | 211 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 345 insertions(+), 2 deletions(-)
+
+commit 99c4020a8ec21899e5617359eeee4c73a1e3f266 (origin/main, main, feat/tool-workflow)
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:43:50 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:43:50 2026 +0800
+
+    fix(workflow): 用稳定定位符隔离敏感标识并区分同名对象
+    
+    保留查询使用的原始标识，结论、证据与问题记录统一使用展示标识。回归覆盖会话样式、超长值、批次成员回查及计划行和历史同名。98 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      |  59 ++++++++++++----
+ agent_bridge/test_agent_bridge.py | 137 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 184 insertions(+), 12 deletions(-)
+
+commit 0bd330b59effcbf90ef4fa3666798d84631c6521
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:39:09 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:39:09 2026 +0800
+
+    fix(tools): 隔离适配器返回的畸形计划行与响应类型
+    
+    计划行混入字典会在统计时中断，错误类型的状态码或正文会导致比较或解码失败。补充形状检查和后续场景继续执行的回归。暂存快照 92 项测试通过，标识展示问题另行处理。
+
+ agent_bridge/agent_bridge.py      | 16 +++++++++++---
+ agent_bridge/test_agent_bridge.py | 44 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 57 insertions(+), 3 deletions(-)
+
+commit d681ccb42e66f1e47a28def257665deef07112a8
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:35:16 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:35:16 2026 +0800
+
+    feat(workflow): 顺序处理数据问题、工具场景和历史邀请
+    
+    汇总脱敏问题与结构化结论，允许注入双参数适配器。样例两次运行输出一致，四个故障后仍可生成草稿，损坏历史不产生发送结论。90 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 29 +++++++++++++++++++++++
+ agent_bridge/test_agent_bridge.py | 50 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 79 insertions(+)
+
+commit 481bcd5bb846e9251cff34f0e8058377fab8865d
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:34:10 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:34:10 2026 +0800
+
+    feat(workflow): 以分行证据生成分类、草稿与脱敏错误
+    
+    区分计划与执行，混合批次保留独立行结论，邮箱超限时整批暂停。校验工具返回的类型、数量和行序，区分适配器解码失败与未知异常。87 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 265 +++++++++++++++++++++++++++++++++++++-
+ agent_bridge/test_agent_bridge.py | 239 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 503 insertions(+), 1 deletion(-)
+
+commit 1ae85b544928f463e619c536c96c056a6594ecc8
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:31:34 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:31:34 2026 +0800
+
+    feat(tools): 在可替换的工具调用前校验参数和授权
+    
+    筛选补齐默认值，三工具只接受白名单参数。受信上下文控制访问和付费，一次调用后按状态处理故障，禁止失败时回落到正常数据。75 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 181 ++++++++++++++++++++++++++++++++++++--
+ agent_bridge/test_agent_bridge.py | 158 +++++++++++++++++++++++++++++++++
+ 2 files changed, 333 insertions(+), 6 deletions(-)
+
+commit f94a27c38dcf06f5dd388605f5910b0ece3459e6
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:29:39 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:29:39 2026 +0800
+
+    feat(history): 按执行证据解释邀请状态与指定批次
+    
+    隔离状态和原因冲突的记录，保留跳过、重复、入队与重试的区别。只汇总显式指定的批次成员，缺失或跨项目时不推断发送成功。70 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 165 +++++++++++++++++++++++++++++++++++++-
+ agent_bridge/test_agent_bridge.py | 108 +++++++++++++++++++++++++
+ 2 files changed, 270 insertions(+), 3 deletions(-)
+
+commit 66004a578451999991a0331d56f97a8c293a28f8 (feat/core-rules)
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:24:05 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:24:05 2026 +0800
+
+    feat(invitation): 暂停项目丢失或重试状态不明的达人邀请
+    
+    仅能识别达人时跨项目暂停该达人。失败原因未知时保留失败事实，暂停对应项目的该行，排除其邮箱且不误报已邀请。新增跨项目共用邮箱和重试状态回归，65 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 17 ++++++++----
+ agent_bridge/test_agent_bridge.py | 56 ++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 67 insertions(+), 6 deletions(-)
+
+commit 8ee73efe4afa45ff56207f433e01d1a4ee82e265
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:16:43 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:16:43 2026 +0800
+
+    feat(invitation): 按历史记录可核实的项目范围隔离邀请计划
+    
+    损坏或冲突记录保留可识别的项目和达人标识。已定位项目时隔离受影响的行或项目，两种标识均缺失时暂停全部计划，筛选仍可用。63 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 20 +++++++++++
+ agent_bridge/test_agent_bridge.py | 75 ++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 94 insertions(+), 1 deletion(-)
+
+commit 3988d95c639daa5c28d97cad37576ee1820cbf75
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:11:31 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:11:31 2026 +0800
+
+    feat(invitation): 按可信项目数据逐行规划并执行两级批量限制
+    
+    保留请求顺序，区分重复达人、已有邀请、无邮箱与重复邮箱。超 1000 行在查项目前拒绝，超 200 个不同有效邮箱保留分析并阻断整批。59 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      |  72 +++++++++++++++++
+ agent_bridge/test_agent_bridge.py | 163 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 235 insertions(+)
+
+commit 54561343eaf29e77f09387601734ecd13155bfee
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:09:58 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:09:58 2026 +0800
+
+    feat(screening): 按受控条件筛选并稳定排列达人
+    
+    独立字典区分未知编码与零命中。按名称叠加关键词过滤，保留播放量精度，隔离异常候选并只输出公开字段。47 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      |  97 ++++++++++++++++++++
+ agent_bridge/test_agent_bridge.py | 184 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 281 insertions(+)
+
+commit 9644cc2427c574dce0f85d6a67bc4d3510a6eccf
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:08:13 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:08:13 2026 +0800
+
+    feat(negotiation): 区分议价数量对齐与有内容可供起草
+    
+    仅检查两个列表及计数，双空时不允许起草。非法输入返回安全错误码，不修改或输出价格。30 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 27 ++++++++++++++++++++++++++
+ agent_bridge/test_agent_bridge.py | 41 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 68 insertions(+)
+
+commit 8181d14c48f0a0435f57906ab8a20dcb258028e7 (feat/fixture-foundation)
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sun Dec 27 00:00:04 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sun Dec 27 00:00:04 2026 +0800
+
+    test(fixtures): 用双平台样例覆盖邀请历史与四种模拟响应
+    
+    加入 12 个符合冻结契约的场景，刻意保留一条缺少联系方式标志的记录。核对批次反例中的两条邀请属于同一项目，验证故障后的独立任务仍可读取。
+
+ agent_bridge/fixtures/fixtures.json | 81 +++++++++++++++++++++++++++++++++++++
+ agent_bridge/test_agent_bridge.py   | 61 ++++++++++++++++++++++++++++
+ 2 files changed, 142 insertions(+)
+
+commit d4a1e6251a9a56688eb2a41c7ede089eba4035e6
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sat Dec 26 23:58:32 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sat Dec 26 23:58:32 2026 +0800
+
+    feat(fixtures): 按场景绑定模拟响应并保留可核对的报价条目
+    
+    将响应与工具参数分离，故障引用不存在或冲突时不回退为正常调用。隔离错误结构，把数量不齐的有效列表留给议价校验。21 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      |  97 +++++++++++++++++++++++++------
+ agent_bridge/test_agent_bridge.py | 118 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 198 insertions(+), 17 deletions(-)
+
+commit 6609eb890c4db225ed494a3ccb5fc8327bc337e2
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sat Dec 26 23:57:15 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sat Dec 26 23:57:15 2026 +0800
+
+    feat(fixtures): 分离达人公开字段与服务端邮箱并识别待重试邀请
+    
+    仅严格可联系的达人可解析内部邮箱。按邀请记录 ID 保留历史，以项目和达人识别已入队、已发送及等待投递重试的邀请。通过 15 项离线测试。
+
+ agent_bridge/agent_bridge.py      | 104 ++++++++++++++++++++++++++--
+ agent_bridge/test_agent_bridge.py | 140 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 240 insertions(+), 4 deletions(-)
+
+commit 74f18997fcaee6dd3a7b44e2d1218e089f31b0b2
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sat Dec 26 23:55:54 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sat Dec 26 23:55:54 2026 +0800
+
+    feat(fixtures): 读取固定业务时钟并隔离无效项目和冲突主键
+    
+    以带时区的截止时间判断项目状态，文件级错误返回安全原因码。逐行记录集合与行号，冲突主键不采用先写或后写覆盖。9 项离线测试通过。
+
+ agent_bridge/agent_bridge.py      | 125 ++++++++++++++++++++++++++++++++++++++
+ agent_bridge/test_agent_bridge.py | 103 +++++++++++++++++++++++++++++++
+ 2 files changed, 228 insertions(+)
+
+commit 6bd22421bf8cf45362d5ed4b2543d70e40fea150 (docs/requirements-and-contracts)
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sat Dec 26 23:46:54 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sat Dec 26 23:46:54 2026 +0800
+
+    docs(contracts): 定义三项受控工具和基于证据的输出契约
+    
+    明确参数来源、分类、错误处置和两组边界输入输出。按来源限制证据状态，防止计划携带入队或发送结论。四份 Schema 及 130 项实例检查通过。
+
+ answer.md | 261 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 261 insertions(+)
+
+commit a746ad069f5f760e41a051b63f0b2e64811c3a43
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sat Dec 26 23:42:38 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sat Dec 26 23:42:38 2026 +0800
+
+    docs(requirements): 拆解达人合作需求并明确人工确认边界
+    
+    按五个工作日安排契约、权限、接入和验证。将六项业务疑问与实现影响配对，逐项说明权限依据，并核对同步消息为 88 字。
+
+ answer.md | 49 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+commit 172a31498f20be39faf24d517753ae66d2cb8271
+Author:     Komorebi-GZM <487692675@qq.com>
+AuthorDate: Sat Dec 26 23:28:27 2026 +0800
+Commit:     Komorebi-GZM <487692675@qq.com>
+CommitDate: Sat Dec 26 23:28:27 2026 +0800
+
+    chore(repo): 初始化答卷仓库并保留两份交付日志
+    
+    排除本地开发缓存、私有配置和临时日志，允许跟踪根目录与 agent_bridge 下的 errors.log。
+
+ .gitignore | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
