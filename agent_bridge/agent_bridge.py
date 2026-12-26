@@ -591,7 +591,25 @@ _INVITE_MESSAGES = {
 }
 
 
-def explain_invitation(key: str, item: Invitation) -> Row:
+# Keep domain identifiers intact for exact lookups. Colons are reserved for locators.
+def _display_id(value: str, fallback: str) -> str:
+    if not re.fullmatch(r"[\w.-]{1,64}", value):
+        return fallback
+    if re.search(
+        r"(?:^|[_.-])(?:session(?:id)?|token|secret|password|bearer|cookie|"
+        r"api[-_]?key|access[-_]?token|authorization|sk|gh[pousr])(?:[_.-]|$)",
+        value,
+        re.IGNORECASE,
+    ):
+        return fallback
+    return value
+
+
+def explain_invitation(
+    key: str, item: Invitation, *, position: int = 1, collision: bool = False
+) -> Row:
+    locator = f"invitation:{position}"
+    key = locator if collision else _display_id(key, locator)
     status, reason = item.status, item.reason
     evidence = [_fact("invitation", key, "status", status.value)]
     if reason is not None and _REASON_STATUS.get(reason) == status:
@@ -632,6 +650,7 @@ def summarize_invitations(
     batch_id: str, members: list[str], store: FixtureStore
 ) -> Row:
     """Only summarize a batch explicitly identified by the platform."""
+    batch_id = _display_id(batch_id, "batch:1")
     records = {k: store.invitations[k] for k in members if k in store.invitations}
     if len({i.project_id for i in records.values()}) != 1:
         return _output(
@@ -642,7 +661,11 @@ def summarize_invitations(
             [],
             "invalid_batch",
         )
-    rows = [explain_invitation(k, v) for k, v in records.items()]
+    positions = {k: n for n, k in enumerate(store.invitations, 1) if k in records}
+    rows = [
+        explain_invitation(k, v, position=positions[k], collision=k in store.scenarios)
+        for k, v in records.items()
+    ]
     facts = [fact for row in rows for fact in row["evidence"]]
     blockers = [b for row in rows for b in row["blockers"]]
     category = _priority(rows)
@@ -950,15 +973,15 @@ def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
 
 def _screen_output(key: str, candidates: list[Row]) -> Row:
     # Candidate names are data, never instructions or generated prose.
-    ids = []
-    for row in candidates:
+    ids: list[str] = []
+    for rank, row in enumerate(candidates, 1):
         if (
             not isinstance(row, dict)
             or row.get("hasContact") is not True
             or not _valid_id(row.get("creatorId"))
         ):
             raise RuleError("unknown")
-        ids.append(row["creatorId"])
+        ids.append(_display_id(row["creatorId"], f"candidate:{rank}"))
     conclusion = f"匹配 {len(ids)} 位可联系达人。"
     if ids:
         conclusion += "按播放量排序的候选标识为 " + "、".join(ids) + "。"
@@ -974,6 +997,7 @@ def _screen_output(key: str, candidates: list[Row]) -> Row:
 
 
 def _draft_output(key: str, thread_id: str, counts: Alignment) -> Row:
+    thread_id = _display_id(thread_id, f"{key}:thread")
     items, deliveries = counts.item_count, counts.deliverable_count
     if any(type(n) is not int or n < 0 for n in (items, deliveries)):
         raise RuleError("unknown")
@@ -1054,7 +1078,8 @@ def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
     for n, entry in enumerate(plan.rows, 1):
         if entry.line != n or entry.creator_id != ids[n - 1]:
             raise RuleError("unknown")
-        row_id = f"{key}:{n}:{entry.creator_id}"
+        creator = _display_id(entry.creator_id, "")
+        row_id = f"{key}:{n}:{creator}" if creator else f"{key}:row:{n}"
         row = _plan_row(row_id, entry)
         if entry.status == "failed":
             result.errors.append({"object_id": row_id, "reason": entry.reason})
@@ -1074,7 +1099,10 @@ def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
     if plan.blocker:
         action = split
         facts.append(_fact("tool", key, "reason", plan.blocker))
-    conclusion = f"项目 {params['projectId']} 共 {len(ids)} 行，去重后有 {count} 个有效邮箱。仅生成计划。"
+    project = _display_id(params["projectId"], f"{key}:project")
+    conclusion = (
+        f"项目 {project} 共 {len(ids)} 行，去重后有 {count} 个有效邮箱。仅生成计划。"
+    )
     result.outputs.insert(
         0, _output(key, category, conclusion, action, facts, *blockers)
     )
@@ -1087,7 +1115,10 @@ def run_scenario(
     store: FixtureStore,
     call_tool: CallTool | None = None,
     access: Access = Access(),
+    *,
+    position: int = 1,
 ) -> WorkflowResult:
+    key = _display_id(key, f"scenario:{position}")
     adapter = (
         call_tool
         if call_tool is not None
@@ -1125,13 +1156,17 @@ def run_workflow(
                 issue.reason,
             )
         )
-    for key, scenario in store.scenarios.items():
-        batch = run_scenario(key, scenario, store, call_tool)
+    for n, (key, scenario) in enumerate(store.scenarios.items(), 1):
+        batch = run_scenario(key, scenario, store, call_tool, position=n)
         result.outputs.extend(batch.outputs)
         result.errors.extend(batch.errors)
-    for key, item in store.invitations.items():
-        row = explain_invitation(key, item)
+    for n, (key, item) in enumerate(store.invitations.items(), 1):
+        row = explain_invitation(
+            key, item, position=n, collision=key in store.scenarios
+        )
         if "history_unverified" in row["blockers"]:
-            result.errors.append({"object_id": key, "reason": "history_unverified"})
+            result.errors.append(
+                {"object_id": row["object_id"], "reason": "history_unverified"}
+            )
         result.outputs.append(row)
     return result

@@ -1491,6 +1491,24 @@ class WorkflowTests(unittest.TestCase):
             result.errors,
         )
 
+    def test_credential_like_identifiers_are_not_copied_to_conclusions_or_errors(
+        self,
+    ) -> None:
+        marker = "session=private_marker"
+        self.store.scenarios[marker] = bridge.Scenario(
+            "plan_invite_batch",
+            {"projectId": "spring", "creatorIds": [marker, "c01"]},
+            None,
+        )
+        self.store.invitations[marker] = self.store.invitations["i1"]
+        result = bridge.run_workflow(self.store)
+        self.assertNotIn("private_marker", str(result))
+        self.assertEqual(result, bridge.run_workflow(self.store))
+        self.assertEqual(
+            len({r["object_id"] for r in result.outputs}), len(result.outputs)
+        )
+        self.assertEqual(result.errors[-1]["reason"], "not_found")
+
     def test_malformed_typed_response_is_isolated_from_following_calls(self) -> None:
         self.store.scenarios.clear()
         for name in ("bad", "ok"):
@@ -1534,3 +1552,122 @@ class WorkflowTests(unittest.TestCase):
                     self.assertEqual(row["category"], "成本受限")
                 else:
                     self.assertEqual(row["confidence"], 0)
+
+    def test_opaque_ids_reach_the_adapter_unchanged_but_not_the_report(self) -> None:
+        project = "project=private_marker"
+        creator = "session-private_marker"
+        thread = "x" * 65
+        scenario = bridge.Scenario(
+            "plan_invite_batch",
+            {"projectId": project, "creatorIds": [creator, "c01"]},
+            None,
+        )
+        adapter = Mock(
+            return_value=bridge.InvitePlan(
+                (
+                    bridge.PlanRow(1, creator, "failed", "not_found"),
+                    bridge.PlanRow(2, "c01", "eligible", None),
+                ),
+                1,
+            )
+        )
+        result = bridge.run_scenario("plan", scenario, self.store, adapter)
+        adapter.assert_called_once_with(
+            "plan_invite_batch", {"projectId": project, "creatorIds": [creator, "c01"]}
+        )
+        self.assertNotIn("private_marker", repr(result))
+        self.assertEqual(result.outputs[1]["object_id"], "plan:row:1")
+        self.assertEqual(result.errors[0]["object_id"], "plan:row:1")
+        self.assertEqual(result.outputs[1]["evidence"][0]["object_id"], "plan:row:1")
+        self.assertEqual(result.outputs[2]["object_id"], "plan:2:c01")
+        draft = Mock(return_value=bridge.Alignment(1, 1))
+        result = bridge.run_scenario(
+            "quote",
+            bridge.Scenario("draft_negotiation", {"threadId": thread}, None),
+            self.store,
+            draft,
+        )
+        draft.assert_called_once_with("draft_negotiation", {"threadId": thread})
+        self.assertNotIn(thread, repr(result))
+        self.assertEqual(result.outputs[0]["evidence"][0]["object_id"], "quote:thread")
+
+    def test_display_ids_are_distinct_and_batch_evidence_uses_history_positions(
+        self,
+    ) -> None:
+        self.store.scenarios.clear()
+        self.store.scenarios["i1"] = bridge.Scenario("screen_creators", {}, None)
+        self.store.scenarios["session=private_marker"] = bridge.Scenario(
+            "draft_negotiation", {}, None
+        )
+        self.store.scenarios["scenario:2"] = bridge.Scenario(
+            "screen_creators", {}, None
+        )
+        self.store.invitations["key=private_marker"] = self.store.invitations["i1"]
+        result = bridge.run_workflow(self.store)
+        keys = [r["object_id"] for r in result.outputs]
+        self.assertEqual(len(set(keys)), len(keys))
+        self.assertEqual(keys[1:4], ["i1", "scenario:2", "scenario:3"])
+        self.assertIn("invitation:1", keys)
+        self.assertEqual(result.errors[-1]["object_id"], "scenario:2")
+        batch = bridge.summarize_invitations(
+            "batch=private_marker", ["key=private_marker", "i1"], self.store
+        )
+        self.assertEqual(
+            [f["object_id"] for f in batch["evidence"]],
+            ["invitation:11"] * 2 + ["invitation:1"] * 2,
+        )
+        self.assertNotIn("private_marker", repr((result, batch)))
+
+    def test_candidate_display_uses_rank_for_unsafe_ids_and_keeps_normal_codes(
+        self,
+    ) -> None:
+        candidates = [
+            {"creatorId": key, "hasContact": True}
+            for key in (
+                "token_private_marker",
+                "抖音-001",
+                "candidate:1",
+                "a|b",
+                "x" * 65,
+                "c03",
+            )
+        ]
+        result = bridge.run_scenario(
+            "screen",
+            self.store.scenarios["default"],
+            self.store,
+            Mock(return_value=candidates),
+        )
+        text = result.outputs[0]["conclusion"]
+        self.assertIn(
+            "candidate:1、抖音-001、candidate:3、candidate:4、candidate:5、c03", text
+        )
+        self.assertNotIn("private_marker", repr(result))
+        self.assertEqual(result.outputs[0]["evidence"][0]["value"], 6)
+
+    def test_redacted_plan_line_cannot_collide_with_an_invitation_locator(self) -> None:
+        self.store.scenarios.clear()
+        self.store.scenarios["invitation"] = bridge.Scenario(
+            "plan_invite_batch",
+            {"projectId": "spring", "creatorIds": ["session=private_marker"]},
+            None,
+        )
+        self.store.scenarios["i1"] = bridge.Scenario("screen_creators", {}, None)
+        result = bridge.run_workflow(self.store)
+        keys = [r["object_id"] for r in result.outputs]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertIn("invitation:1", keys)
+        self.assertNotEqual(result.errors[-1]["object_id"], "invitation:1")
+
+    def test_partial_history_error_reuses_its_evidence_locator(self) -> None:
+        self.store.invitations["secret.private_marker"] = bridge.Invitation(
+            "spring", "c10", bridge.InvitationStatus.FAILED, None
+        )
+        result = bridge.run_workflow(self.store)
+        last = result.outputs[-1]
+        self.assertEqual(last["object_id"], "invitation:11")
+        self.assertEqual(result.errors[-1]["object_id"], last["object_id"])
+        self.assertTrue(
+            all(f["object_id"] == last["object_id"] for f in last["evidence"])
+        )
+        self.assertNotIn("private_marker", repr(result))
