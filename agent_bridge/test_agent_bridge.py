@@ -420,3 +420,44 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(
             (duplicate.status, duplicate.reason), ("duplicate", "duplicate_email")
         )
+
+
+class NegotiationTests(unittest.TestCase):
+    def test_alignment_of_fixture_threads_is_quantity_only(self) -> None:
+        threads = bridge.load_fixtures(SAMPLE).threads
+        for key, counts, aligned, ready in (
+            ("t1", (2, 2), True, True),
+            ("t2", (1, 2), False, False),
+            ("t3", (0, 0), True, False),
+        ):
+            with self.subTest(thread=key):
+                thread = threads[key]
+                result = bridge.check_negotiation_items(
+                    thread.items, thread.deliverables
+                )
+                self.assertEqual((result.item_count, result.deliverable_count), counts)
+                self.assertIs(result.aligned, aligned)
+                self.assertIs(result.can_draft, ready)
+
+    def test_text_and_mappings_cannot_masquerade_as_lists(self) -> None:
+        for items, deliverables in (
+            ("x", ["video"]),
+            ([1], {"id": "x"}),
+            ((1,), ["video"]),
+        ):
+            with (
+                self.subTest(items=items, deliverables=deliverables),
+                self.assertRaisesRegex(ValueError, "^invalid_input$"),
+            ):
+                bridge.check_negotiation_items(items, deliverables)
+
+    def test_missing_list_requests_information(self) -> None:
+        with self.assertRaisesRegex(bridge.RuleError, "^missing_field$"):
+            bridge.check_negotiation_items(None, [])
+
+    def test_no_amount_or_commercial_content_in_result(self) -> None:
+        items = [{"price": 34567, "remark": "private"}]
+        result = bridge.check_negotiation_items(items, ["video"])
+        self.assertTrue(result.aligned)
+        self.assertEqual(items, [{"price": 34567, "remark": "private"}])
+        self.assertNotIn("34567", repr(result))

@@ -282,3 +282,30 @@ def load_fixtures(path: Path) -> FixtureStore:
         scenarios=scenarios,
         issues=tuple(issues),
     )
+
+
+@dataclass(frozen=True)
+class Alignment:
+    item_count: int
+    deliverable_count: int
+
+    @property
+    def aligned(self) -> bool:
+        return self.item_count == self.deliverable_count
+
+    @property
+    def can_draft(self) -> bool:
+        return self.aligned and self.item_count > 0
+
+
+class RuleError(ValueError):
+    """A public reason code, never the rejected parameter value."""
+
+
+def check_negotiation_items(items: object, deliverables: object) -> Alignment:
+    """Check quantities only. No pricing, acceptance or order creation."""
+    if items is None or deliverables is None:
+        raise RuleError("missing_field")
+    if not isinstance(items, list) or not isinstance(deliverables, list):
+        raise RuleError("invalid_input")
+    return Alignment(len(items), len(deliverables))
