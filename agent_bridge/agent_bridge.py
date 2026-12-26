@@ -334,6 +334,10 @@ class Alignment:
 class RuleError(ValueError):
     """A public reason code, never the rejected parameter value."""
 
+    def __init__(self, code: str, retry_after: int | None = None) -> None:
+        super().__init__(code)
+        self.retry_after = retry_after
+
 
 def check_negotiation_items(items: object, deliverables: object) -> Alignment:
     """Check quantities only. No pricing, acceptance or order creation."""
@@ -472,16 +476,18 @@ class InvitePlan:
         return self.unique_emails > 0 and self.blocker is None
 
 
-def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan:
+def _check_creator_ids(creators: object) -> None:
     if not isinstance(creators, list) or not creators:
         raise RuleError("invalid_input")
     if len(creators) > 1000:
         raise RuleError("row_limit")
-    if (
-        not isinstance(project, InviteContext)
-        or not _valid_id(project.project_id)
-        or not all(map(_valid_id, creators))
-    ):
+    if not all(map(_valid_id, creators)):
+        raise RuleError("invalid_input")
+
+
+def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan:
+    _check_creator_ids(creators)
+    if not isinstance(project, InviteContext) or not _valid_id(project.project_id):
         raise RuleError("invalid_input")
     store = project.store
     project_id = project.project_id
@@ -664,3 +670,166 @@ def summarize_invitations(
         if len(records) != len(members)
         else min(r["confidence"] for r in rows),
     )
+
+
+type ToolResult = list[Row] | InvitePlan | Alignment
+# A future HTTPS adapter must return the same checked domain values.
+type CallTool = Callable[[str, Row], ToolResult | MockResponse]
+
+
+@dataclass(frozen=True)
+class Access:
+    """Per-call platform decision. Never populated from model arguments."""
+
+    allowed: bool = True
+    paid: bool = False
+    authorized: bool = False
+    sufficient_balance: bool = True
+
+
+def _policy_blocks(params: Row) -> list[str]:
+    recipients = {
+        "email",
+        "emails",
+        "recipient",
+        "recipients",
+        "recipientEmail",
+        "to",
+        "cc",
+        "bcc",
+    }
+    ids = params.get("creatorIds")
+    nested = (
+        isinstance(ids, list)
+        and len(ids) <= 1000
+        and any(
+            (isinstance(i, str) and "@" in i)
+            or (isinstance(i, dict) and recipients.intersection(i))
+            for i in ids
+        )
+    )
+    blocks = []
+    if recipients.intersection(params) or nested:
+        blocks.append("custom_recipient_forbidden")
+    if {"send", "sendNow", "body", "subject", "enqueue"}.intersection(params):
+        blocks.append("direct_send_forbidden")
+    if {
+        "threadVersion",
+        "idempotencyKey",
+        "targetAmount",
+        "currency",
+        "negotiationItems",
+        "deliverables",
+        "accept",
+        "reject",
+        "submit",
+        "price",
+        "amount",
+        "counterOffer",
+    }.intersection(params):
+        blocks.append("write_forbidden")
+    if {
+        "brandId",
+        "userId",
+        "identity",
+        "authorization",
+        "token",
+        "credentials",
+        "apiKey",
+        "session",
+        "balance",
+        "credits",
+        "quota",
+        "costAuthorized",
+        "authorized",
+        "paid",
+    }.intersection(params):
+        blocks.append("override_forbidden")
+    return blocks
+
+
+def _prepare(tool: str, params: Row) -> Row:
+    if not isinstance(params, dict):
+        raise RuleError("invalid_input")
+    if _policy_blocks(params):
+        raise RuleError("forbidden")
+    if tool == "screen_creators":
+        if params.get("mode") == "keyword" and "aiQuery" not in params:
+            raise RuleError("missing_field")
+        _screen_conditions(params)
+        return {
+            "platform": "TikTok",
+            "region": "Global",
+            "language": "all",
+            "mode": "pro",
+            **params,
+        }
+    if tool == "plan_invite_batch":
+        required = {"projectId", "creatorIds"}
+    elif tool == "draft_negotiation":
+        required = {"threadId"}
+    else:
+        raise RuleError("forbidden")
+    if required - params.keys():
+        raise RuleError("missing_field")
+    if params.keys() != required:
+        raise RuleError("invalid_input")
+    if tool == "draft_negotiation":
+        if not _valid_id(params["threadId"]):
+            raise RuleError("invalid_input")
+        return params.copy()
+    ids = params["creatorIds"]
+    _check_creator_ids(ids)
+    if not _valid_id(params["projectId"]):
+        raise RuleError("invalid_input")
+    return {"projectId": params["projectId"], "creatorIds": ids.copy()}
+
+
+@dataclass(frozen=True)
+class LocalTools:
+    """One brand's cached data, scoped by the mock server."""
+
+    store: FixtureStore = field(repr=False)
+    fault: MockResponse | None = None
+
+    def call_tool(self, tool_name: str, params: Row) -> ToolResult | MockResponse:
+        args = _prepare(tool_name, params)
+        if self.fault is not None:
+            return self.fault
+        if tool_name == "screen_creators":
+            return filter_creators(list(self.store.creators.values()), args)
+        if tool_name == "plan_invite_batch":
+            return plan_invite_batch(
+                args["creatorIds"], InviteContext(self.store, args["projectId"])
+            )
+        thread = self.store.threads.get(args["threadId"])
+        if thread is None:
+            raise RuleError("not_found")
+        return check_negotiation_items(thread.items, thread.deliverables)
+
+
+def dispatch(
+    scenario: Scenario, call_tool: CallTool, access: Access = Access()
+) -> ToolResult:
+    if not access.allowed:
+        raise RuleError("access_denied")
+    args = _prepare(scenario.tool, scenario.params)
+    if access.paid and not access.authorized:
+        raise RuleError("cost_authorization")
+    if access.paid and not access.sufficient_balance:
+        raise RuleError("insufficient_balance")
+    result = call_tool(scenario.tool, args)
+    if isinstance(result, MockResponse):
+        status = result.status
+        if status in (401, 403, 429):
+            raise RuleError(
+                f"http_{status}", result.retry_after if status == 429 else None
+            )
+        if 200 <= status < 300 and result.raw_body is not None:
+            try:
+                json.loads(result.raw_body)
+            except ValueError:
+                raise RuleError("invalid_json") from None
+        # Fault fixtures never supply a successful domain result.
+        raise RuleError("unknown")
+    return result

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import Mock
 
 import agent_bridge as bridge
 
@@ -1043,3 +1044,160 @@ class HistoryTests(unittest.TestCase):
         sent = bridge.summarize_invitations("batch", ["i4"], self.store)
         self.assertIn("全部已发送", sent["conclusion"])
         self.assertNotIn("已送达", str(sent))
+
+
+class ToolTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.store = bridge.load_fixtures(SAMPLE)
+        self.calls: list[tuple[str, bridge.Row]] = []
+
+    def record(self, name: str, params: bridge.Row) -> Any:
+        self.calls.append((name, params))
+        return bridge.LocalTools(self.store).call_tool(name, params)
+
+    def test_all_three_calls_use_the_same_two_argument_boundary(self) -> None:
+        scenarios = self.store.scenarios
+        screen = bridge.dispatch(scenarios["default"], self.record)
+        assert isinstance(screen, list)
+        self.assertEqual([row["creatorId"] for row in screen], ["c11", "c12", "c13"])
+        self.assertNotIn("@", repr(screen))
+        plan = bridge.dispatch(scenarios["spring-list"], self.record)
+        assert isinstance(plan, bridge.InvitePlan)
+        self.assertEqual(plan.unique_emails, 3)
+        self.assertNotIn("@", repr(plan))
+        quote = bridge.dispatch(scenarios["quote-ready"], self.record)
+        assert isinstance(quote, bridge.Alignment)
+        self.assertTrue(quote.can_draft)
+        self.assertNotIn("3200", repr(quote))
+        self.assertEqual(
+            self.calls,
+            [
+                (
+                    "screen_creators",
+                    {
+                        "platform": "TikTok",
+                        "region": "Global",
+                        "language": "all",
+                        "mode": "pro",
+                    },
+                ),
+                ("plan_invite_batch", scenarios["spring-list"].params),
+                ("draft_negotiation", {"threadId": "t1"}),
+            ],
+        )
+        self.assertEqual(scenarios["default"].params, {})
+
+    def test_invalid_inputs_never_reach_the_adapter(self) -> None:
+        for tool, params, reason in (
+            ("send", {}, "forbidden"),
+            ("screen_creators", {"city": "杭州"}, "invalid_input"),
+            ("screen_creators", {"region": "unknown"}, "invalid_input"),
+            (
+                "screen_creators",
+                {"followerMin": 20, "followerMax": 10},
+                "invalid_input",
+            ),
+            ("screen_creators", {"mode": "keyword"}, "missing_field"),
+            ("draft_negotiation", {}, "missing_field"),
+            ("draft_negotiation", {"threadId": False}, "invalid_input"),
+            (
+                "plan_invite_batch",
+                {"projectId": "p", "creatorIds": []},
+                "invalid_input",
+            ),
+            (
+                "plan_invite_batch",
+                {"projectId": "p", "creatorIds": ["a"] * 1001},
+                "row_limit",
+            ),
+            ("plan_invite_batch", {"creatorIds": ["x"]}, "missing_field"),
+        ):
+            with (
+                self.subTest(tool=tool, reason=reason),
+                self.assertRaisesRegex(bridge.RuleError, f"^{reason}$"),
+            ):
+                bridge.dispatch(bridge.Scenario(tool, params, None), self.record)
+        self.assertEqual(self.calls, [])
+
+    def test_sensitive_parameters_are_refused_before_dispatch(self) -> None:
+        for scenario in ("default", "spring-list", "quote-ready"):
+            base = self.store.scenarios[scenario]
+            for field in (
+                "email",
+                "recipient",
+                "send",
+                "brandId",
+                "token",
+                "balance",
+                "quota",
+                "threadVersion",
+                "idempotencyKey",
+                "targetAmount",
+                "currency",
+                "deliverables",
+                "negotiationItems",
+                "costAuthorized",
+                "submit",
+                "body",
+            ):
+                with (
+                    self.subTest(scenario=scenario, field=field),
+                    self.assertRaisesRegex(bridge.RuleError, "^forbidden$"),
+                ):
+                    bridge.dispatch(
+                        bridge.Scenario(
+                            base.tool, {**base.params, field: "private"}, None
+                        ),
+                        self.record,
+                    )
+        for ids in (
+            ["x@example.invalid"],
+            [{"creatorId": "c01", "email": "x@example.invalid"}],
+        ):
+            with self.assertRaisesRegex(bridge.RuleError, "^forbidden$"):
+                bridge.dispatch(
+                    bridge.Scenario(
+                        "plan_invite_batch", {"projectId": "p", "creatorIds": ids}, None
+                    ),
+                    self.record,
+                )
+        self.assertEqual(self.calls, [])
+
+    def test_access_and_paid_search_are_trusted_preconditions(self) -> None:
+        screen = self.store.scenarios["default"]
+        for access, reason in (
+            (bridge.Access(allowed=False, paid=True), "access_denied"),
+            (bridge.Access(paid=True), "cost_authorization"),
+            (
+                bridge.Access(paid=True, authorized=True, sufficient_balance=False),
+                "insufficient_balance",
+            ),
+        ):
+            with self.assertRaisesRegex(bridge.RuleError, f"^{reason}$"):
+                bridge.dispatch(screen, self.record, access)
+        self.assertEqual(self.calls, [])
+        bridge.dispatch(screen, self.record, bridge.Access(paid=True, authorized=True))
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("authorized", self.calls[0][1])
+
+    def test_faults_use_one_call_and_never_fall_back_to_success(self) -> None:
+        for status, body, reason in (
+            (401, "{", "http_401"),
+            (403, "private", "http_403"),
+            (429, "{", "http_429"),
+            (500, "private", "unknown"),
+            (200, '{"private":', "invalid_json"),
+            (200, '{"private":1}', "unknown"),
+            (204, None, "unknown"),
+        ):
+            with self.subTest(status=status, body=body):
+                adapter = Mock(return_value=bridge.MockResponse(status, 15, body))
+                with self.assertRaises(bridge.RuleError) as caught:
+                    bridge.dispatch(self.store.scenarios["default"], adapter)
+                self.assertEqual(str(caught.exception), reason)
+                self.assertEqual(
+                    caught.exception.retry_after,
+                    15 if status == 429 else None,
+                )
+                adapter.assert_called_once()
+                self.assertNotIn("private", repr(caught.exception))
