@@ -1,12 +1,17 @@
 """Local data boundary for the creator workflow (Python 3.12)."""
 
 import json
+import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
+from math import isfinite
 from pathlib import Path
 from typing import Any
+
+type Row = dict[str, Any]
 
 
 class FixtureError(ValueError):
@@ -26,14 +31,90 @@ class Project:
     expired: bool
 
 
+class InvitationStatus(StrEnum):
+    QUEUED = "queued"
+    SENT = "sent"
+    SKIPPED = "skipped"
+    DUPLICATE = "duplicate"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class Invitation:
+    project_id: str
+    creator_id: str
+    status: InvitationStatus
+    reason: str | None
+
+
 @dataclass(frozen=True)
 class FixtureStore:
     reference_time: datetime
     projects: dict[str, Project]
+    creators: dict[str, Row]
+    _contacts: dict[str, str] = field(repr=False)
+    invitations: dict[str, Invitation]
     issues: tuple[FixtureIssue, ...]
 
+    def blocked_creators(self, project_id: str) -> set[str]:
+        """A pending server retry must not create a second invitation."""
+        return {
+            i.creator_id
+            for i in self.invitations.values()
+            if i.project_id == project_id
+            and (i.status in ("queued", "sent") or i.reason == "drain_budget_exceeded")
+        }
 
-type Row = dict[str, Any]
+    def email_key(self, creator_id: str) -> str | None:
+        """Server-only comparison key. Never return it as a tool result."""
+        if self.creators.get(creator_id, {}).get("hasContact") is not True:
+            return None
+        address = self._contacts.get(creator_id, "").strip()
+        if not re.fullmatch(r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+", address):
+            return None
+        local, domain = address.split("@")
+        return f"{local}@{domain.lower()}"
+
+
+def _creator(row: Row) -> Row:
+    if not isinstance(row["hasContact"], bool):
+        raise FixtureError("invalid_input")
+    public = {"creatorId": row["creatorId"], "hasContact": row["hasContact"]}
+    for key in ("name", "platform", "region", "language", "gender", "skinTone"):
+        if key in row:
+            value = row[key]
+            if not isinstance(value, str) or not value.strip() or "@" in value:
+                raise FixtureError("invalid_input")
+            public[key] = value
+    for key in ("followers", "avgViews"):
+        if key in row:
+            value = row[key]
+            if (
+                not (
+                    type(value) is int
+                    or (key == "avgViews" and type(value) is float and isfinite(value))
+                )
+                or value < 0
+            ):
+                raise FixtureError("invalid_input")
+            public[key] = value
+    return public
+
+
+def _invitation(row: Row) -> Invitation:
+    project, creator, status = row["projectId"], row["creatorId"], row["status"]
+    if not _valid_id(project) or not _valid_id(creator):
+        raise FixtureError("invalid_input")
+    reason = row.get("reason")
+    try:
+        status = InvitationStatus(status)
+    except ValueError:
+        raise FixtureError("invalid_input") from None
+    if reason == "drain_budget_exceeded" and status != "failed":
+        raise FixtureError("invalid_input")
+    if reason is not None and not _valid_id(reason):
+        raise FixtureError("invalid_input")
+    return Invitation(project, creator, status, reason)
 
 
 def _valid_id(value: object) -> bool:
@@ -122,4 +203,19 @@ def load_fixtures(path: Path) -> FixtureStore:
         lambda row: Project(row["projectId"], now >= _timestamp(row["expiresAt"])),
         issues,
     )
-    return FixtureStore(now, projects, tuple(issues))
+    creators = _index(raw["creators"], "creators", "creatorId", _creator, issues)
+    contacts = _index(
+        raw["serverContacts"],
+        "serverContacts",
+        "creatorId",
+        lambda row: row["email"] if isinstance(row["email"], str) else "",
+        issues,
+    )
+    invitations = _index(
+        raw["invitationResults"],
+        "invitationResults",
+        "invitationId",
+        _invitation,
+        issues,
+    )
+    return FixtureStore(now, projects, creators, contacts, invitations, tuple(issues))
