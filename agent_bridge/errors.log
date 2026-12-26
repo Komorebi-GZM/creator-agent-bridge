@@ -1,0 +1,5 @@
+{"object_id": "creators:15", "reason": "missing_field"}
+{"object_id": "busy", "reason": "http_429", "retry_after": 15}
+{"object_id": "signed-out", "reason": "http_401"}
+{"object_id": "restricted", "reason": "http_403"}
+{"object_id": "partial", "reason": "invalid_json"}
