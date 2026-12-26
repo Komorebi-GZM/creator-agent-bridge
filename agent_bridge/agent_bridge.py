@@ -268,8 +268,14 @@ def load_fixtures(path: Path) -> FixtureStore:
         _invitation,
         issues,
     )
+    # Preserve failed history even when the server's retry state is unknown.
+    uncertain: set[tuple[str | None, str | None]] = {
+        (item.project_id, item.creator_id)
+        for item in invitations.values()
+        if item.status == InvitationStatus.FAILED
+        and item.reason != "drain_budget_exceeded"
+    }
     # Keep only trustworthy scope identifiers from quarantined history.
-    uncertain: set[tuple[str | None, str | None]] = set()
     for issue in issues:
         if issue.collection == "invitationResults":
             damaged = raw["invitationResults"][issue.row - 1]
@@ -466,13 +472,14 @@ def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan
     ):
         raise RuleError("invalid_input")
     store = project.store
-    current = store.projects.get(project.project_id)
+    project_id = project.project_id
+    current = store.projects.get(project_id)
     if current is None:
         raise RuleError("not_found")
     uncertain = store.uncertain_history
-    if (None, None) in uncertain or (current.project_id, None) in uncertain:
+    if (None, None) in uncertain or (project_id, None) in uncertain:
         raise RuleError("history_unverified")
-    blocked = store.blocked_creators(current.project_id)
+    blocked = store.blocked_creators(project_id)
     seen: set[str] = set()
     emails: set[str] = set()
     rows = []
@@ -480,7 +487,7 @@ def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan
         reason: str | None
         if creator_id not in store.creators:
             status, reason = "failed", "not_found"
-        elif (current.project_id, creator_id) in uncertain:
+        elif (project_id, creator_id) in uncertain or (None, creator_id) in uncertain:
             status, reason = "failed", "history_unverified"
         elif current.expired:
             status, reason = "skipped", "project_expired"

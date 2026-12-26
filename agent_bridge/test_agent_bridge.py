@@ -755,7 +755,10 @@ class InvitationTests(unittest.TestCase):
         history: list[bridge.Row] | None = None,
     ) -> bridge.InviteContext:
         data = document()
-        data["projects"] = [{"projectId": "p", "expiresAt": "2026-02-01T00:00:00Z"}]
+        data["projects"] = [
+            {"projectId": key, "expiresAt": "2026-02-01T00:00:00Z"}
+            for key in ("p", "other")
+        ]
         data["creators"] = [
             {
                 "creatorId": str(i),
@@ -881,3 +884,54 @@ class InvitationTests(unittest.TestCase):
             ),
             1,
         )
+
+    def test_lost_project_blocks_only_known_creator_across_projects(self) -> None:
+        history = [{"invitationId": "h", "creatorId": "0", "status": "queued"}]
+        store = self.generated_context(2, share_last=True, history=history).store
+        for project_id in ("p", "other"):
+            with self.subTest(project_id=project_id):
+                plan = bridge.plan_invite_batch(
+                    ["0", "1"], bridge.InviteContext(store, project_id)
+                )
+                self.assertEqual(
+                    [(r.status, r.reason) for r in plan.rows],
+                    [("failed", "history_unverified"), ("eligible", None)],
+                )
+                self.assertEqual(plan.unique_emails, 1)
+
+    def test_failed_history_needs_known_retry_state_before_replanning(self) -> None:
+        base = {"projectId": "p", "status": "failed"}
+        history = [
+            {**base, "invitationId": "h0", "creatorId": "0"},
+            {**base, "invitationId": "h1", "creatorId": "1", "reason": "unknown_cause"},
+            {
+                **base,
+                "invitationId": "h2",
+                "creatorId": "2",
+                "reason": "drain_budget_exceeded",
+            },
+        ]
+        context = self.generated_context(4, history=history)
+        ids = ["0", "1", "2", "3"]
+        plan = bridge.plan_invite_batch(ids, context)
+        self.assertEqual(
+            [(r.status, r.reason) for r in plan.rows],
+            [
+                ("failed", "history_unverified"),
+                ("failed", "history_unverified"),
+                ("duplicate", "already_invited"),
+                ("eligible", None),
+            ],
+        )
+        self.assertEqual(plan.unique_emails, 1)
+        self.assertFalse(bridge.plan_invite_batch(["0", "1"], context).can_confirm)
+        self.assertEqual(
+            [(i.status, i.reason) for i in context.store.invitations.values()],
+            [
+                ("failed", None),
+                ("failed", "unknown_cause"),
+                ("failed", "drain_budget_exceeded"),
+            ],
+        )
+        other = bridge.InviteContext(context.store, "other")
+        self.assertEqual(bridge.plan_invite_batch(ids, other).unique_emails, 4)
