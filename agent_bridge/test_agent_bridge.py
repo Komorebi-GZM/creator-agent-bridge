@@ -359,3 +359,64 @@ class FixtureTests(unittest.TestCase):
             {"scenarioId": "s", "tool": "screen_creators", "params": None}
         ]
         self.assertFalse(self.load().scenarios)
+
+
+class SampleTests(unittest.TestCase):
+    def sample(self) -> bridge.FixtureStore:
+        self.assertTrue(SAMPLE.is_file(), "missing offline sample")
+        return bridge.load_fixtures(SAMPLE)
+
+    def test_sample_preserves_contact_and_history_boundaries(self) -> None:
+        store = self.sample()
+        self.assertEqual(store.email_key("c01"), store.email_key("c02"))
+        self.assertIsNotNone(store.email_key("c01"))
+        self.assertTrue(store.creators["c03"]["hasContact"])
+        self.assertIsNone(store.email_key("c03"))
+        self.assertEqual(store.blocked_creators("spring"), {"c04", "c05", "c06"})
+        self.assertTrue(store.projects["winter"].expired)
+        self.assertFalse(store.projects["spring"].expired)
+
+    def test_both_platforms_have_contactable_candidates(self) -> None:
+        store = self.sample()
+        self.assertEqual(
+            {c["platform"] for c in store.creators.values() if c["hasContact"]},
+            {"TikTok", "Douyin"},
+        )
+        self.assertEqual(store.scenarios["default"].params, {})
+        self.assertEqual(store.scenarios["china"].params["platform"], "Douyin")
+
+    def test_sample_faults_leave_an_independent_valid_task(self) -> None:
+        store = self.sample()
+        self.assertEqual(
+            [(i.collection, i.reason) for i in store.issues],
+            [("creators", "missing_field")],
+        )
+        faults = [s.response for s in store.scenarios.values() if s.response]
+        self.assertEqual({r.status for r in faults}, {200, 401, 403, 429})
+        self.assertTrue(any(r.raw_body for r in faults if r.status == 200))
+        last = list(store.scenarios.values())[-1]
+        self.assertIsNone(last.response)
+        self.assertIn(last.params["threadId"], store.threads)
+
+    def test_sample_references_match_permitted_objects(self) -> None:
+        store = self.sample()
+        for row in store.invitations.values():
+            self.assertIn(row.project_id, store.projects)
+            self.assertIn(row.creator_id, store.creators)
+        for scenario in store.scenarios.values():
+            if scenario.tool == "plan_invite_batch":
+                self.assertIn(scenario.params["projectId"], store.projects)
+                self.assertLessEqual(
+                    set(scenario.params["creatorIds"]), set(store.creators)
+                )
+            elif scenario.tool == "draft_negotiation":
+                self.assertIn(scenario.params["threadId"], store.threads)
+
+    def test_batch_example_does_not_mix_projects(self) -> None:
+        invitations = self.sample().invitations
+        skipped, duplicate = invitations["i1"], invitations["i2"]
+        self.assertEqual(skipped.project_id, duplicate.project_id)
+        self.assertEqual((skipped.status, skipped.reason), ("skipped", "no_email"))
+        self.assertEqual(
+            (duplicate.status, duplicate.reason), ("duplicate", "duplicate_email")
+        )

@@ -1,0 +1,81 @@
+{
+  "metadata": {
+    "schemaVersion": "1.0",
+    "synthetic": true,
+    "referenceTime": "2026-03-09T10:00:00+08:00"
+  },
+  "creators": [
+    {"creatorId":"c01", "name":"溪桥的化妆台", "platform":"Douyin", "region":"CN", "language":"zh", "followers":186000, "avgViews":48500, "gender":"female", "skinTone":"T2", "hasContact":true},
+    {"creatorId":"c02", "name":"晴屿生活志", "platform":"Douyin", "region":"CN", "language":"zh", "followers":146000, "avgViews":48500, "gender":"female", "skinTone":"T3", "hasContact":true},
+    {"creatorId":"c03", "name":"小栀的周末", "platform":"Douyin", "region":"CN", "language":"zh", "followers":50000, "avgViews":20000, "hasContact":true},
+    {"creatorId":"c04", "name":"月桥美妆实验室", "platform":"Douyin", "region":"CN", "language":"zh", "followers":500000, "avgViews":90800, "hasContact":true},
+    {"creatorId":"c05", "name":"薄荷盐日记", "platform":"Douyin", "region":"CN", "language":"zh", "followers":289000, "avgViews":51000, "hasContact":true},
+    {"creatorId":"c06", "name":"榆灯护肤手记", "platform":"Douyin", "region":"CN", "language":"zh", "followers":130000, "avgViews":21200, "hasContact":true},
+    {"creatorId":"c07", "name":"小弦的穿搭", "platform":"Douyin", "region":"CN", "language":"zh", "followers":385000, "avgViews":68100, "hasContact":false},
+    {"creatorId":"c08", "name":"北岸美妆笔记", "platform":"Douyin", "region":"CN", "language":"zh", "followers":49999, "avgViews":27000, "hasContact":true},
+    {"creatorId":"c09", "name":"橘影穿搭", "platform":"Douyin", "region":"CN", "language":"zh", "followers":218000, "hasContact":true},
+    {"creatorId":"c10", "name":"青苔试色间", "platform":"Douyin", "region":"CN", "language":"zh", "followers":167500, "avgViews":32800.5, "hasContact":true},
+    {"creatorId":"c11", "name":"Studio Juniper", "platform":"TikTok", "region":"US", "language":"en", "followers":82000, "avgViews":36000, "hasContact":true},
+    {"creatorId":"c12", "name":"Fern Studio", "platform":"TikTok", "region":"GB", "language":"en", "followers":92000, "avgViews":36000, "hasContact":true},
+    {"creatorId":"c13", "name":"Lumière carnet", "platform":"TikTok", "region":"FR", "language":"fr", "followers":77100, "avgViews":18900, "hasContact":true},
+    {"creatorId":"c14", "name":"Cedar Coast", "platform":"TikTok", "region":"CA", "language":"en", "followers":301000, "avgViews":78000, "hasContact":false},
+    {"creatorId":"c15", "name":"未完整同步的达人", "platform":"Douyin", "region":"CN", "language":"zh", "followers":54000, "avgViews":21000},
+    {"creatorId":"c16", "name":"雾蓝的日常", "platform":"Douyin", "region":"CN", "language":"zh", "followers":241000, "avgViews":52400, "hasContact":true}
+  ],
+  "serverContacts": [
+    {"creatorId":"c01", "email":"studio@example.invalid"},
+    {"creatorId":"c02", "email":" studio@EXAMPLE.INVALID "},
+    {"creatorId":"c04", "email":"moon@example.invalid"},
+    {"creatorId":"c05", "email":"mint@example.invalid"},
+    {"creatorId":"c06", "email":"elm@example.invalid"},
+    {"creatorId":"c08", "email":"north@example.invalid"},
+    {"creatorId":"c09", "email":"orange@example.invalid"},
+    {"creatorId":"c10", "email":"moss@example.invalid"},
+    {"creatorId":"c11", "email":"juniper@example.invalid"},
+    {"creatorId":"c12", "email":"fern@example.invalid"},
+    {"creatorId":"c13", "email":"light@example.invalid"},
+    {"creatorId":"c16", "email":"blue@example.invalid"}
+  ],
+  "projects": [
+    {"projectId":"spring", "name":"春季轻妆体验", "expiresAt":"2026-03-31T18:00:00+08:00"},
+    {"projectId":"winter", "name":"冬季护肤回访", "expiresAt":"2026-03-09T02:00:00Z"},
+    {"projectId":"studio", "name":"Studio Trial", "expiresAt":"2026-04-20T18:00:00Z"}
+  ],
+  "negotiationThreads": [
+    {"threadId":"t1", "projectId":"spring", "creatorId":"c05", "deliverables":["短视频","直播"], "negotiationItems":[{"price":3200,"currency":"CNY"},{"price":5100,"currency":"CNY"}]},
+    {"threadId":"t2", "projectId":"studio", "creatorId":"c11", "deliverables":["video","photo"], "negotiationItems":[{"price":800,"currency":"USD"}]},
+    {"threadId":"t3", "projectId":"studio", "creatorId":"c12", "deliverables":[], "negotiationItems":[]}
+  ],
+  "invitationResults": [
+    {"invitationId":"i1", "projectId":"winter", "creatorId":"c03", "status":"skipped", "reason":"no_email"},
+    {"invitationId":"i2", "projectId":"winter", "creatorId":"c02", "status":"duplicate", "reason":"duplicate_email"},
+    {"invitationId":"i3", "projectId":"spring", "creatorId":"c04", "status":"queued"},
+    {"invitationId":"i4", "projectId":"spring", "creatorId":"c05", "status":"sent"},
+    {"invitationId":"i5", "projectId":"spring", "creatorId":"c06", "status":"failed", "reason":"drain_budget_exceeded"},
+    {"invitationId":"i6", "projectId":"winter", "creatorId":"c10", "status":"skipped", "reason":"project_expired"},
+    {"invitationId":"i7", "projectId":"winter", "creatorId":"c01", "status":"sent"},
+    {"invitationId":"i8", "projectId":"studio", "creatorId":"c11", "status":"sent"},
+    {"invitationId":"i9", "projectId":"studio", "creatorId":"c12", "status":"sent"},
+    {"invitationId":"i10", "projectId":"studio", "creatorId":"c12", "status":"duplicate", "reason":"duplicate_in_request"}
+  ],
+  "scenarios": [
+    {"scenarioId":"china", "tool":"screen_creators", "params":{"platform":"Douyin","region":"CN","language":"zh","followerMin":50000,"followerMax":500000,"avgViewsMin":20000}},
+    {"scenarioId":"spring-list", "tool":"plan_invite_batch", "params":{"projectId":"spring","creatorIds":["c01","c02","c01","c03","c04","c05","c06","c10","c16"]}},
+    {"scenarioId":"winter-list", "tool":"plan_invite_batch", "params":{"projectId":"winter","creatorIds":["c10"]}},
+    {"scenarioId":"default", "tool":"screen_creators", "params":{}},
+    {"scenarioId":"by-name", "tool":"screen_creators", "params":{"mode":"keyword","aiQuery":"studio","language":"en"}},
+    {"scenarioId":"quote-gap", "tool":"draft_negotiation", "params":{"threadId":"t2"}},
+    {"scenarioId":"quote-empty", "tool":"draft_negotiation", "params":{"threadId":"t3"}},
+    {"scenarioId":"busy", "tool":"screen_creators", "params":{}, "mockResponseId":"quota"},
+    {"scenarioId":"signed-out", "tool":"screen_creators", "params":{}, "mockResponseId":"auth"},
+    {"scenarioId":"restricted", "tool":"draft_negotiation", "params":{"threadId":"t1"}, "mockResponseId":"denied"},
+    {"scenarioId":"partial", "tool":"screen_creators", "params":{}, "mockResponseId":"truncated"},
+    {"scenarioId":"quote-ready", "tool":"draft_negotiation", "params":{"threadId":"t1"}}
+  ],
+  "mockResponses": [
+    {"responseId":"quota", "status":429, "retryAfter":15},
+    {"responseId":"auth", "status":401},
+    {"responseId":"denied", "status":403},
+    {"responseId":"truncated", "status":200, "rawBody":"{\"creators\":["}
+  ]
+}
