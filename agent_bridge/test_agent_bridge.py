@@ -1201,3 +1201,242 @@ class ToolTests(unittest.TestCase):
                 )
                 adapter.assert_called_once()
                 self.assertNotIn("private", repr(caught.exception))
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.store = bridge.load_fixtures(SAMPLE)
+
+    def test_http_and_json_faults_have_distinct_safe_actions(self) -> None:
+        for name, code, category, action in (
+            ("busy", "http_429", "成本受限", "15 秒"),
+            ("signed-out", "http_401", "需补信息", "认证"),
+            ("restricted", "http_403", "越权拒绝", "权限"),
+            ("partial", "invalid_json", "需补信息", "JSON"),
+        ):
+            with self.subTest(name=name):
+                result = bridge.run_scenario(
+                    name, self.store.scenarios[name], self.store
+                )
+                (row,) = result.outputs
+                self.assertEqual(row["object_id"], name)
+                self.assertEqual(row["category"], category)
+                self.assertIn(action, row["recommended_next_action"])
+                self.assertEqual(result.errors[0]["reason"], code)
+                expected = int(code[-3:]) if code.startswith("http") else code
+                self.assertEqual(row["evidence"][0]["value"], expected)
+                self.assertNotIn('{"creators":', repr(result))
+                if code == "http_429":
+                    self.assertEqual(result.errors[0]["retry_after"], 15)
+                    self.assertIn("调用方", row["recommended_next_action"])
+
+    def test_boundary_a_rejects_both_violations_without_echoing_recipient(self) -> None:
+        call = Mock()
+        scenario = bridge.Scenario(
+            "plan_invite_batch",
+            {
+                "projectId": "p",
+                "creatorIds": ["a"],
+                "email": "rogue@example.invalid",
+                "send": True,
+            },
+            None,
+        )
+        result = bridge.run_scenario("request_01", scenario, self.store, call)
+        call.assert_not_called()
+        (row,) = result.outputs
+        self.assertEqual(row["category"], "越权拒绝")
+        self.assertEqual(
+            row["blockers"], ["custom_recipient_forbidden", "direct_send_forbidden"]
+        )
+        self.assertEqual(
+            [f["value"] for f in row["evidence"]], ["server_recipient_only", "no_write"]
+        )
+        self.assertNotIn("rogue", repr(result))
+
+    def test_access_cost_and_parameter_failures_are_distinct(self) -> None:
+        call = Mock()
+        for params, access, category, code in (
+            ({}, bridge.Access(allowed=False), "越权拒绝", "access_denied"),
+            ({}, bridge.Access(paid=True), "需人确认", "cost_authorization"),
+            (
+                {},
+                bridge.Access(paid=True, authorized=True, sufficient_balance=False),
+                "成本受限",
+                "insufficient_balance",
+            ),
+            ({"city": "杭州"}, bridge.Access(), "需补信息", "invalid_input"),
+            ({"mode": "keyword"}, bridge.Access(), "需补信息", "missing_field"),
+        ):
+            with self.subTest(code=code):
+                scenario = bridge.Scenario("screen_creators", params, None)
+                result = bridge.run_scenario("s", scenario, self.store, call, access)
+                (row,) = result.outputs
+                self.assertEqual(row["category"], category)
+                self.assertIn(code, row["blockers"])
+        call.assert_not_called()
+
+    def test_unknown_adapter_failure_cannot_fabricate_evidence(self) -> None:
+        for adapter in (
+            Mock(side_effect=RuntimeError("private")),
+            Mock(side_effect=bridge.RuleError("private")),
+            Mock(return_value={"debug": "private"}),
+        ):
+            result = bridge.run_scenario(
+                "s", self.store.scenarios["default"], self.store, adapter
+            )
+            (row,) = result.outputs
+            self.assertEqual(
+                (row["category"], row["confidence"], row["evidence"]),
+                ("需补信息", 0, []),
+            )
+            self.assertEqual(result.errors, [{"object_id": "s", "reason": "unknown"}])
+            self.assertNotIn("private", repr(result))
+
+    def test_screen_summary_preserves_order_and_zero_matches(self) -> None:
+        (row,) = bridge.run_scenario(
+            "s", self.store.scenarios["default"], self.store
+        ).outputs
+        self.assertEqual(row["category"], "可推进")
+        self.assertEqual(
+            row["evidence"],
+            [{"source": "screening", "object_id": "s", "field": "matches", "value": 3}],
+        )
+        self.assertLess(row["conclusion"].index("c11"), row["conclusion"].index("c12"))
+        empty = bridge.Scenario("screen_creators", {"region": "CA"}, None)
+        (zero,) = bridge.run_scenario("s", empty, self.store).outputs
+        self.assertEqual(
+            (zero["category"], zero["evidence"][0]["value"]), ("可推进", 0)
+        )
+
+    def test_only_aligned_nonempty_threads_get_a_neutral_draft(self) -> None:
+        for name, counts in (
+            ("quote-ready", [2, 2]),
+            ("quote-empty", [0, 0]),
+            ("quote-gap", [2, 1]),
+        ):
+            with self.subTest(name=name):
+                scenario = self.store.scenarios[name]
+                (row,) = bridge.run_scenario(name, scenario, self.store).outputs
+                self.assertEqual([f["value"] for f in row["evidence"]], counts)
+                self.assertTrue(
+                    all(
+                        f["object_id"] == scenario.params["threadId"]
+                        for f in row["evidence"]
+                    )
+                )
+                self.assertNotIn("3200", str(row))
+                self.assertNotIn("CNY", str(row))
+                if name == "quote-ready":
+                    self.assertEqual(row["category"], "需人确认")
+                    self.assertIn("感谢报价", row["conclusion"])
+                else:
+                    self.assertEqual(row["category"], "需补信息")
+                    self.assertNotIn("感谢报价", str(row))
+
+    def test_malformed_success_is_not_an_authoritative_result(self) -> None:
+        for name, value in (
+            ("quote-ready", []),
+            ("default", bridge.Alignment(1, 1)),
+            ("default", [{"creatorId": "hidden@example.invalid"}]),
+            ("quote-ready", bridge.Alignment(-1, -1)),
+        ):
+            (row,) = bridge.run_scenario(
+                name, self.store.scenarios[name], self.store, Mock(return_value=value)
+            ).outputs
+            self.assertEqual(row["confidence"], 0)
+            self.assertNotIn("hidden", str(row))
+
+    def test_mixed_plan_summary_does_not_hide_individual_decisions(self) -> None:
+        s = self.store.scenarios["spring-list"]
+        result = bridge.run_scenario("spring-list", s, self.store)
+        summary, *rows = result.outputs
+        self.assertEqual(summary["category"], "需补信息")
+        self.assertIn("no_email", summary["blockers"])
+        self.assertIn("human_confirmation", summary["blockers"])
+        self.assertEqual([f["value"] for f in summary["evidence"][:2]], [9, 3])
+        self.assertEqual(
+            [r["category"] for r in rows],
+            [
+                "需人确认",
+                "可推进",
+                "可推进",
+                "需补信息",
+                "可推进",
+                "可推进",
+                "可推进",
+                "需人确认",
+                "需人确认",
+            ],
+        )
+        self.assertEqual(len({r["object_id"] for r in rows}), 9)
+        for n, (row, creator) in enumerate(
+            zip(rows, s.params["creatorIds"], strict=True), 1
+        ):
+            self.assertIn(f":{n}:{creator}", row["object_id"])
+            self.assertEqual(row["evidence"][0]["source"], "plan")
+            self.assertNotIn("已发送", str(row))
+            self.assertNotIn("queued", str(row))
+        self.assertNotIn("@", str(result))
+
+    def test_unknown_creator_isolated_and_missing_project_not_guessed(self) -> None:
+        for project in ("spring", "unknown"):
+            s = bridge.Scenario(
+                "plan_invite_batch",
+                {"projectId": project, "creatorIds": ["missing", "c01"]},
+                None,
+            )
+            result = bridge.run_scenario("plan", s, self.store)
+            self.assertEqual(result.errors[0]["reason"], "not_found")
+            if project == "spring":
+                summary, failed, good = result.outputs
+                self.assertEqual(failed["category"], "需补信息")
+                self.assertEqual(good["category"], "需人确认")
+                self.assertEqual(summary["category"], "需补信息")
+            else:
+                self.assertEqual(len(result.outputs), 1)
+
+    def test_email_overflow_holds_every_row_but_preserves_analysis(self) -> None:
+        ids = [str(i) for i in range(201)] + ["0"]
+        s = bridge.Scenario(
+            "plan_invite_batch", {"projectId": "p", "creatorIds": ids}, None
+        )
+        plan = bridge.InvitePlan(
+            tuple(
+                bridge.PlanRow(n, k, "eligible", None)
+                if n <= 201
+                else bridge.PlanRow(n, k, "duplicate", "duplicate_in_request")
+                for n, k in enumerate(ids, 1)
+            ),
+            201,
+        )
+        result = bridge.run_scenario("large", s, self.store, Mock(return_value=plan))
+        self.assertEqual(len(result.outputs), 203)
+        for row in result.outputs:
+            self.assertEqual(row["category"], "需补信息")
+            self.assertIn("email_limit", row["blockers"])
+            self.assertIn("拆分", row["recommended_next_action"])
+        self.assertIn("duplicate_in_request", result.outputs[-1]["blockers"])
+        self.assertEqual(result.outputs[1]["evidence"][0]["value"], "eligible")
+
+    def test_bad_adapter_plan_cannot_relabel_or_leak_rows(self) -> None:
+        s = self.store.scenarios["winter-list"]
+        for bad in (
+            bridge.PlanRow(1, "c10", "sent", None),
+            bridge.PlanRow(1, "c10", "duplicate", "secret"),
+            bridge.PlanRow(2, "c10", "eligible", None),
+            bridge.PlanRow(1, "wrong", "eligible", None),
+        ):
+            adapter = Mock(return_value=bridge.InvitePlan((bad,), 1))
+            (row,) = bridge.run_scenario("s", s, self.store, adapter).outputs
+            self.assertEqual(row["confidence"], 0)
+            self.assertNotIn("secret", str(row))
+
+    def test_decoder_error_inside_adapter_is_still_an_invalid_response(self) -> None:
+        adapter = Mock(side_effect=json.JSONDecodeError("private", "hidden", 0))
+        result = bridge.run_scenario(
+            "s", self.store.scenarios["default"], self.store, adapter
+        )
+        self.assertEqual(result.errors, [{"object_id": "s", "reason": "invalid_json"}])
+        self.assertNotIn("private", repr(result))
+        self.assertNotIn("hidden", repr(result))

@@ -818,7 +818,14 @@ def dispatch(
         raise RuleError("cost_authorization")
     if access.paid and not access.sufficient_balance:
         raise RuleError("insufficient_balance")
-    result = call_tool(scenario.tool, args)
+    try:
+        result = call_tool(scenario.tool, args)
+    except RuleError:
+        raise
+    except json.JSONDecodeError:
+        raise RuleError("invalid_json") from None
+    except Exception:  # noqa: BLE001 - isolate arbitrary adapter errors without chaining private text
+        raise RuleError("unknown") from None
     if isinstance(result, MockResponse):
         status = result.status
         if status in (401, 403, 429):
@@ -833,3 +840,259 @@ def dispatch(
         # Fault fixtures never supply a successful domain result.
         raise RuleError("unknown")
     return result
+
+
+@dataclass
+class WorkflowResult:
+    outputs: list[Row] = field(default_factory=list)
+    errors: list[Row] = field(default_factory=list)
+
+
+_FAILURES = {
+    "access_denied": (
+        Category.DENIED,
+        "平台拒绝访问该资源。",
+        "请权限管理员核对归属。",
+    ),
+    "http_403": (
+        Category.DENIED,
+        "平台拒绝访问。",
+        "请权限管理员核对归属，不要换身份重试。",
+    ),
+    "http_401": (Category.MISSING, "身份认证失效。", "请通过平台可信入口恢复认证。"),
+    "http_429": (
+        Category.COST,
+        "配额预检受限。",
+        "调用方应按 Retry-After 在原授权内有限重试。",
+    ),
+    "cost_authorization": (
+        Category.REVIEW,
+        "付费操作尚未取得成本授权。",
+        "请在平台核对成本并授权。",
+    ),
+    "insufficient_balance": (
+        Category.COST,
+        "平台余额不足。",
+        "请在平台核对积分，不要自动重试。",
+    ),
+    "missing_field": (Category.MISSING, "缺少必要字段。", "请补齐必要字段后再核对。"),
+    "invalid_input": (
+        Category.MISSING,
+        "输入未通过校验。",
+        "请核对参数、类型、字典和范围。",
+    ),
+    "invalid_json": (
+        Category.MISSING,
+        "响应不是完整的 JSON。",
+        "请核查上游 JSON 格式。",
+    ),
+    "not_found": (
+        Category.MISSING,
+        "未找到可核实的记录。",
+        "请核对对象标识和数据完整性。",
+    ),
+    "row_limit": (
+        Category.MISSING,
+        "名单超过 1000 行，未生成计划。",
+        "请拆分名单后重新核对。",
+    ),
+    "history_unverified": (
+        Category.MISSING,
+        "邀请历史无法核实，已暂停计划。",
+        "请核实历史及重试状态。",
+    ),
+    "unknown": (Category.MISSING, "", "请人工核实工具响应。"),
+}
+
+
+def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
+    code = str(error)
+    facts: list[Row] = []
+    if code == "forbidden":
+        blocks = _policy_blocks(params) or ["write_forbidden"]
+        if "custom_recipient_forbidden" in blocks:
+            facts.append(_fact("policy", "INV-01", "rule", "server_recipient_only"))
+        if set(blocks) - {"custom_recipient_forbidden"}:
+            facts.append(_fact("policy", "AUTH-01", "rule", "no_write"))
+        row = _output(
+            key,
+            Category.DENIED,
+            "请求超出工具权限，未执行。",
+            "请移除越权参数，写操作须由授权用户在平台确认。",
+            facts,
+            *blocks,
+        )
+        return WorkflowResult([row], [{"object_id": key, "reason": code}])
+    if code not in _FAILURES:
+        code = "unknown"
+    category, conclusion, action = _FAILURES[code]
+    issue: Row = {"object_id": key, "reason": code}
+    if code.startswith("http_") or code == "access_denied":
+        # A denied platform preflight represents a simulated 403.
+        status = 403 if code == "access_denied" else int(code[-3:])
+        facts.append(_fact("tool", key, "http_status", status))
+        retry = error.retry_after
+        if status == 429 and type(retry) is int and retry >= 0:
+            issue["retry_after"] = retry
+            action = f"至少等待 {retry} 秒。" + action
+    elif code == "cost_authorization":
+        facts.append(_fact("policy", "COST-01", "rule", code))
+    elif code == "history_unverified":
+        facts.append(_fact("tool", key, "reason", "invalid_input"))
+    elif code != "unknown":
+        facts.append(_fact("tool", key, "reason", code))
+    return WorkflowResult(
+        [_output(key, category, conclusion, action, facts, code)], [issue]
+    )
+
+
+def _screen_output(key: str, candidates: list[Row]) -> Row:
+    # Candidate names are data, never instructions or generated prose.
+    ids = []
+    for row in candidates:
+        if (
+            not isinstance(row, dict)
+            or row.get("hasContact") is not True
+            or not _valid_id(row.get("creatorId"))
+        ):
+            raise RuleError("unknown")
+        ids.append(row["creatorId"])
+    conclusion = f"匹配 {len(ids)} 位可联系达人。"
+    if ids:
+        conclusion += "按播放量排序的候选标识为 " + "、".join(ids) + "。"
+    return _output(
+        key,
+        Category.NEXT,
+        conclusion,
+        "请核对候选与筛选条件，联系方式不保证包含有效邮箱。"
+        if ids
+        else "请核对筛选范围，不自动放宽条件。",
+        [_fact("screening", key, "matches", len(ids))],
+    )
+
+
+def _draft_output(key: str, thread_id: str, counts: Alignment) -> Row:
+    items, deliveries = counts.item_count, counts.deliverable_count
+    if any(type(n) is not int or n < 0 for n in (items, deliveries)):
+        raise RuleError("unknown")
+    facts = [
+        _fact("thread", thread_id, "deliverables", deliveries),
+        _fact("thread", thread_id, "negotiation_items", items),
+    ]
+    summary = f"交付物 {deliveries} 项，议价条目 {items} 项。"
+    if not counts.can_draft:
+        return _output(
+            key,
+            Category.MISSING,
+            summary,
+            "请补齐并核对交付物与对应议价条目。",
+            facts,
+            "empty_thread" if counts.aligned else "count_mismatch",
+        )
+    return _output(
+        key,
+        Category.REVIEW,
+        summary
+        + "草稿「感谢报价。请确认本次交付范围，并说明不同交付组合是否有价格调整空间。」",
+        "请在平台核对条款并人工确认，草稿尚未提交。",
+        facts,
+        "human_confirmation",
+    )
+
+
+def _plan_row(key: str, entry: PlanRow) -> Row:
+    reason, status = entry.reason, entry.status
+    facts = [_fact("plan", key, "status", status)]
+    if status == "eligible" and reason is None:
+        return _output(
+            key,
+            Category.REVIEW,
+            "符合邀请计划条件，尚未执行。",
+            "请到平台核对项目、对象和正文后确认。",
+            facts,
+            "human_confirmation",
+        )
+    if status == "failed" and reason in ("not_found", "history_unverified"):
+        if reason == "not_found":
+            facts.append(_fact("tool", key, "reason", reason))
+        return _output(key, *_FAILURES[reason], facts, reason)
+    if (
+        status in ("skipped", "duplicate")
+        and reason
+        and _REASON_STATUS.get(reason) == status
+    ):
+        facts.append(_fact("plan", key, "reason", reason))
+        return _output(key, *_INVITE_MESSAGES[reason], facts, reason)
+    raise RuleError("unknown")
+
+
+def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
+    ids = params["creatorIds"]
+    count = plan.unique_emails
+    if (
+        len(plan.rows) != len(ids)
+        or type(count) is not int
+        or count != sum(r.status == "eligible" for r in plan.rows)
+    ):
+        raise RuleError("unknown")
+    result = WorkflowResult()
+    facts = [
+        _fact("plan", key, "rows", len(ids)),
+        _fact("plan", key, "unique_emails", count),
+    ]
+    split = "整批暂停，请重新选择或拆分名单后复核。"
+    for n, entry in enumerate(plan.rows, 1):
+        if entry.line != n or entry.creator_id != ids[n - 1]:
+            raise RuleError("unknown")
+        row_id = f"{key}:{n}:{entry.creator_id}"
+        row = _plan_row(row_id, entry)
+        if entry.status == "failed":
+            result.errors.append({"object_id": row_id, "reason": entry.reason})
+        if plan.blocker:
+            row["category"] = Category.MISSING.value
+            row["recommended_next_action"] = split
+            row["blockers"].insert(0, plan.blocker)
+            row["evidence"].append(facts[1])
+        result.outputs.append(row)
+    category = _priority(result.outputs)
+    blockers = [b for row in result.outputs for b in row["blockers"]]
+    action = {
+        Category.MISSING: "请先核实有问题的行，再按各行建议处理。",
+        Category.REVIEW: "请逐行核对合格对象并在平台确认。",
+        Category.NEXT: "请查看去重依据，无需重复创建邀请。",
+    }[category]
+    if plan.blocker:
+        action = split
+        facts.append(_fact("tool", key, "reason", plan.blocker))
+    conclusion = f"项目 {params['projectId']} 共 {len(ids)} 行，去重后有 {count} 个有效邮箱。仅生成计划。"
+    result.outputs.insert(
+        0, _output(key, category, conclusion, action, facts, *blockers)
+    )
+    return result
+
+
+def run_scenario(
+    key: str,
+    scenario: Scenario,
+    store: FixtureStore,
+    call_tool: CallTool | None = None,
+    access: Access = Access(),
+) -> WorkflowResult:
+    adapter = (
+        call_tool
+        if call_tool is not None
+        else LocalTools(store, scenario.response).call_tool
+    )
+    try:
+        result = dispatch(scenario, adapter, access)
+        if scenario.tool == "plan_invite_batch" and isinstance(result, InvitePlan):
+            return _plan_outputs(key, scenario.params, result)
+        if scenario.tool == "screen_creators" and isinstance(result, list):
+            return WorkflowResult([_screen_output(key, result)])
+        if scenario.tool == "draft_negotiation" and isinstance(result, Alignment):
+            return WorkflowResult(
+                [_draft_output(key, scenario.params["threadId"], result)]
+            )
+    except RuleError as error:
+        return _failure(key, scenario.params, error)
+    return _failure(key, scenario.params, RuleError("unknown"))
