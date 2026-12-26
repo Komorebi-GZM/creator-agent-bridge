@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from math import isfinite
+from os.path import realpath
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, NoReturn
@@ -251,7 +252,7 @@ def _timestamp(value: object) -> datetime:
 def load_fixtures(path: Path) -> FixtureStore:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except ValueError:
+    except (ValueError, RecursionError):
         raise FixtureError("invalid_json") from None
     if not isinstance(raw, dict) or not isinstance(raw.get("metadata"), dict):
         raise FixtureError("missing_field")
@@ -1227,6 +1228,8 @@ def _publish(
     source: Path, directories: tuple[Path, ...], report: bytes, log: bytes
 ) -> None:
     """Prepare every copy first. Replacement is atomic per file only."""
+    # Non-strict realpath still permits a failure report for a cyclic input link.
+    input_path = realpath(source)
     targets: dict[Path, bytes] = {}
     for directory in directories:
         if directory.is_symlink():
@@ -1234,7 +1237,7 @@ def _publish(
         directory.mkdir(parents=True, exist_ok=True)
         for name, data in (("report.md", report), ("errors.log", log)):
             target = directory / name
-            if target.is_symlink() or target.resolve() == source.resolve():
+            if target.is_symlink() or realpath(target) == input_path:
                 raise OSError("unsafe_output")
             if target.exists() and (
                 not target.is_file() or (source.exists() and target.samefile(source))
@@ -1288,13 +1291,31 @@ def main(argv: list[str] | None = None) -> int:
     directories = (
         (Path(args.output_dir),) if args.output_dir else (package.parent, package)
     )
-    result = run_workflow(load_fixtures(source))
-    report = render_report(result).encode("utf-8")
-    log = render_errors(result).encode("utf-8")
+    fatal = None
     try:
-        _publish(source, directories, report, log)
+        store = load_fixtures(source)
+    except FixtureError as error:
+        fatal = str(error)
+    except OSError:
+        fatal = "input_unreadable"
+    else:
+        result = run_workflow(store)
+        report = render_report(result)
+    if fatal:
+        result = WorkflowResult(errors=[{"object_id": "fixtures", "reason": fatal}])
+        report = f"# 达人合作工作流报告\n\n**本次运行失败** · `{fatal}`\n\n输入文件不可用，请检查后重跑。本次没有业务结论。\n"
+    try:
+        _publish(
+            source,
+            directories,
+            report.encode("utf-8"),
+            render_errors(result).encode("utf-8"),
+        )
     except (OSError, RuntimeError):
         print("输出失败，请核查目标目录与文件，重跑并核对全部副本。", file=sys.stderr)
+        return 1
+    if fatal:
+        print(f"输入失败（{fatal}），请检查输入文件后重跑。", file=sys.stderr)
         return 1
     print(f"完成，共 {len(result.outputs)} 条结论，{len(result.errors)} 条异常记录。")
     return 0

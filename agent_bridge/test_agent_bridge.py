@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import agent_bridge as bridge
 
@@ -1882,3 +1882,147 @@ class CommandTests(unittest.TestCase):
                 self.assertNotIn(b"Traceback", run.stderr)
                 self.assertFalse((self.package / "report.md").exists())
         self.assertEqual(file.read_bytes(), b"previous")
+
+    def test_fatal_input_errors_replace_stale_results_without_exposing_input(
+        self,
+    ) -> None:
+        output = self.cwd / "output"
+        output.mkdir()
+        for raw, reason in (
+            (None, "input_unreadable"),
+            (b'{"private_marker":', "invalid_json"),
+            (b"\xff", "invalid_json"),
+            (b"[" * 10000, "invalid_json"),
+            (b"{}", "missing_field"),
+            (
+                b'{"metadata":{"referenceTime":"private_marker"}}',
+                "invalid_reference_time",
+            ),
+            (
+                b'{"metadata":{"referenceTime":"2026-01-01T00:00:00Z"}}',
+                "invalid_collection",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                source = self.cwd / "private_marker.json"
+                if raw is not None:
+                    source.write_bytes(raw)
+                for name in ("report.md", "errors.log"):
+                    (output / name).write_text("OLD_SUCCESS", encoding="utf-8")
+                run = self.invoke(
+                    "--fixtures", str(source), "--output-dir", str(output)
+                )
+                self.assertEqual(run.returncode, 1)
+                self.assertEqual(run.stdout, b"")
+                self.assertIn(reason, run.stderr.decode())
+                report = (output / "report.md").read_text(encoding="utf-8")
+                log = (output / "errors.log").read_text(encoding="utf-8")
+                self.assertIn("本次运行失败", report)
+                self.assertEqual(
+                    json.loads(log), {"object_id": "fixtures", "reason": reason}
+                )
+                for forbidden in (
+                    "OLD_SUCCESS",
+                    "Traceback",
+                    "private_marker",
+                    str(self.cwd),
+                ):
+                    self.assertNotIn(forbidden, report + log + run.stderr.decode())
+
+    def test_broken_default_refreshes_both_pairs_and_a_retry_recovers(self) -> None:
+        self.sample.write_bytes(b"{")
+        run = self.invoke()
+        self.assertEqual(run.returncode, 1)
+        for name in ("report.md", "errors.log"):
+            self.assertEqual(
+                (self.root / name).read_bytes(), (self.package / name).read_bytes()
+            )
+        self.assertIn(
+            "本次运行失败", (self.root / "report.md").read_text(encoding="utf-8")
+        )
+        shutil.copyfile(SAMPLE, self.sample)
+        self.assertEqual(self.invoke().returncode, 0)
+        self.assertNotIn(
+            "本次运行失败", (self.root / "report.md").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len((self.root / "errors.log").read_bytes().splitlines()), 5)
+
+    def test_unreadable_input_link_still_refreshes_separate_writable_output(
+        self,
+    ) -> None:
+        loop = self.cwd / "private_marker"
+        loop.symlink_to(loop)
+        output = self.cwd / "isolated"
+        output.mkdir()
+        (output / "report.md").write_bytes(b"stale report")
+        run = self.invoke("--fixtures", str(loop), "--output-dir", str(output))
+        self.assertEqual(run.returncode, 1)
+        self.assertIn(b"input_unreadable", run.stderr)
+        self.assertNotIn(b"private_marker", run.stderr)
+        self.assertIn(
+            "本次运行失败", (output / "report.md").read_text(encoding="utf-8")
+        )
+        self.assertTrue(loop.is_symlink())
+
+    def test_staging_interruption_cleans_temp_files_before_replacing_any_copy(
+        self,
+    ) -> None:
+        for d in (self.root, self.package):
+            for name in ("report.md", "errors.log"):
+                (d / name).write_bytes(b"previous")
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        original = bridge.NamedTemporaryFile
+        calls = 0
+
+        def fail_last(**kwargs: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            if calls == 4:
+                raise OSError("interrupted")
+            return original(**kwargs)
+
+        with (
+            patch.object(bridge, "NamedTemporaryFile", side_effect=fail_last),
+            self.assertRaises(OSError),
+        ):
+            bridge._publish(
+                self.sample, (self.root, self.package), b"new report", b"new errors"
+            )
+        self.assertEqual(calls, 4)
+        self.assertEqual(
+            {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before
+        )
+
+    def test_file_and_terminal_outputs_do_not_expose_raw_fields(self) -> None:
+        data = json.loads(self.sample.read_text(encoding="utf-8"))
+        marker = "private_marker"
+        data["serverContacts"][0]["email"] = marker + "@example.invalid"
+        data["mockResponses"][0]["rawBody"] = marker
+        data["mockResponses"][-1]["rawBody"] = '{"private_marker":['
+        data["scenarios"].append(
+            {
+                "scenarioId": "session=" + marker,
+                "tool": "plan_invite_batch",
+                "params": {
+                    "projectId": "spring",
+                    "creatorIds": ["c01"],
+                    "send": True,
+                    "email": marker + "@example.invalid",
+                },
+            }
+        )
+        self.sample.write_text(json.dumps(data), encoding="utf-8")
+        run = self.invoke()
+        self.assertEqual(run.returncode, 0)
+        report = (self.root / "report.md").read_bytes()
+        log = (self.root / "errors.log").read_bytes()
+        for forbidden in (
+            b"@",
+            b"private_marker",
+            b"Traceback",
+            str(self.cwd).encode(),
+        ):
+            self.assertNotIn(forbidden, run.stdout + run.stderr + report + log)
+        self.assertIn(b"custom_recipient_forbidden", report)
+        self.assertIn(b"invalid_json", log)
+        self.assertIn(b"quote-ready", report)
