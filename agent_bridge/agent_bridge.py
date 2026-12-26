@@ -124,6 +124,16 @@ def _creator(row: Row) -> Row:
     return public
 
 
+_REASON_STATUS = {
+    "no_email": "skipped",
+    "project_expired": "skipped",
+    "duplicate_in_request": "duplicate",
+    "duplicate_email": "duplicate",
+    "already_invited": "duplicate",
+    "drain_budget_exceeded": "failed",
+}
+
+
 def _invitation(row: Row) -> Invitation:
     project, creator, status = row["projectId"], row["creatorId"], row["status"]
     if not _valid_id(project) or not _valid_id(creator):
@@ -133,9 +143,11 @@ def _invitation(row: Row) -> Invitation:
         status = InvitationStatus(status)
     except ValueError:
         raise FixtureError("invalid_input") from None
-    if reason == "drain_budget_exceeded" and status != "failed":
-        raise FixtureError("invalid_input")
-    if reason is not None and not _valid_id(reason):
+    if reason is not None and (
+        not _valid_id(reason)
+        or status in ("sent", "queued")
+        or _REASON_STATUS.get(reason, status) != status
+    ):
         raise FixtureError("invalid_input")
     return Invitation(project, creator, status, reason)
 
@@ -505,3 +517,150 @@ def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan
         seen.add(creator_id)
         rows.append(PlanRow(line, creator_id, status, reason))
     return InvitePlan(tuple(rows), len(emails))
+
+
+class Category(StrEnum):
+    DENIED = "越权拒绝"
+    COST = "成本受限"
+    MISSING = "需补信息"
+    REVIEW = "需人确认"
+    NEXT = "可推进"
+
+
+def _fact(source: str, key: str, field_name: str, value: str | int) -> Row:
+    return {"source": source, "object_id": key, "field": field_name, "value": value}
+
+
+def _output(
+    key: str,
+    category: Category,
+    conclusion: str,
+    action: str,
+    evidence: list[Row],
+    *blockers: str,
+    confidence: float = 1,
+) -> Row:
+    if not evidence:
+        category, confidence = Category.MISSING, 0
+        conclusion = "缺少可核实的证据，暂时无法判断。"
+    return {
+        "object_id": key,
+        "category": category.value,
+        "conclusion": conclusion,
+        "confidence": confidence,
+        "blockers": list(dict.fromkeys(blockers)),
+        "recommended_next_action": action,
+        "evidence": evidence,
+    }
+
+
+# Only these server reasons have a verified meaning and may enter evidence.
+_INVITE_MESSAGES = {
+    "no_email": (Category.MISSING, "无有效邮箱，已跳过。", "请到平台核实联系方式。"),
+    "project_expired": (
+        Category.MISSING,
+        "项目已过期，已跳过。",
+        "请重新选择有效项目。",
+    ),
+    "duplicate_in_request": (
+        Category.NEXT,
+        "请求中达人重复，已去重。",
+        "请核对该达人的首行。",
+    ),
+    "duplicate_email": (
+        Category.NEXT,
+        "邮箱重复，已去重。",
+        "核对共用邮箱的首个合格对象，避免重复联系。",
+    ),
+    "already_invited": (
+        Category.NEXT,
+        "同项目已有邀请记录，已排除。",
+        "请核对原邀请状态，勿重复创建。",
+    ),
+    "drain_budget_exceeded": (
+        Category.NEXT,
+        "投递预算耗尽，本轮失败。",
+        "需重试，由服务端下轮处理，请勿重建邀请。",
+    ),
+}
+
+
+def explain_invitation(key: str, item: Invitation) -> Row:
+    status, reason = item.status, item.reason
+    evidence = [_fact("invitation", key, "status", status.value)]
+    if reason is not None and _REASON_STATUS.get(reason) == status:
+        evidence.append(_fact("invitation", key, "reason", reason))
+        return _output(key, *_INVITE_MESSAGES[reason], evidence, reason)
+    if status == "queued":
+        return _output(
+            key, Category.NEXT, "仅确认已入队。", "等待平台更新投递状态。", evidence
+        )
+    if status == "sent":
+        return _output(
+            key,
+            Category.NEXT,
+            "平台记录为已发送，送达情况未知。",
+            "请在平台核对送达回执。",
+            evidence,
+        )
+    label = {"failed": "本轮失败", "duplicate": "记录为重复", "skipped": "记录为跳过"}[
+        status
+    ]
+    return _output(
+        key,
+        Category.MISSING,
+        f"{label}，具体原因待核实。",
+        "请核实原记录和重试状态。",
+        evidence,
+        "history_unverified",
+        confidence=0.5,
+    )
+
+
+def _priority(rows: list[Row]) -> Category:
+    present = {row["category"] for row in rows}
+    return next(category for category in Category if category in present)
+
+
+def summarize_invitations(
+    batch_id: str, members: list[str], store: FixtureStore
+) -> Row:
+    """Only summarize a batch explicitly identified by the platform."""
+    records = {k: store.invitations[k] for k in members if k in store.invitations}
+    if len({i.project_id for i in records.values()}) != 1:
+        return _output(
+            batch_id,
+            Category.MISSING,
+            "",
+            "请核对批次成员与项目。",
+            [],
+            "invalid_batch",
+        )
+    rows = [explain_invitation(k, v) for k, v in records.items()]
+    facts = [fact for row in rows for fact in row["evidence"]]
+    blockers = [b for row in rows for b in row["blockers"]]
+    category = _priority(rows)
+    actions = list(dict.fromkeys(row["recommended_next_action"] for row in rows))
+    statuses = {i.status for i in records.values()}
+    if len(records) != len(members):
+        conclusion = "批次明细不完整，无法核实全部发送状态。"
+        category = Category.MISSING
+        blockers.append("invalid_batch")
+        actions.insert(0, "请核对批次成员。")
+    elif statuses == {"sent"}:
+        conclusion = "所列邀请全部已发送，送达情况未知。"
+    elif statuses == {"queued"} or statuses == {"queued", "sent"}:
+        conclusion = "仍有入队记录，无法确认全部发出。"
+    else:
+        conclusion = "没有全部发出，不能据此判断原邀请是否送达。"
+    return _output(
+        batch_id,
+        category,
+        conclusion,
+        "".join(actions),
+        facts,
+        *blockers,
+        confidence=0.5
+        if len(records) != len(members)
+        else min(r["confidence"] for r in rows),
+    )

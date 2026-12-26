@@ -935,3 +935,111 @@ class InvitationTests(unittest.TestCase):
         )
         other = bridge.InviteContext(context.store, "other")
         self.assertEqual(bridge.plan_invite_batch(ids, other).unique_emails, 4)
+
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.store = bridge.load_fixtures(SAMPLE)
+
+    def test_conflicting_status_and_reason_quarantines_only_affected_rows(self) -> None:
+        data = json.loads(SAMPLE.read_text())
+        for i, (status, reason) in enumerate(
+            (
+                ("sent", "no_email"),
+                ("queued", "duplicate_email"),
+                ("duplicate", "project_expired"),
+                ("skipped", "already_invited"),
+            )
+        ):
+            data["invitationResults"].append(
+                {
+                    "invitationId": f"bad{i}",
+                    "projectId": "spring",
+                    "creatorId": "c01",
+                    "status": status,
+                    "reason": reason,
+                }
+            )
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "broken.json"
+            path.write_text(json.dumps(data))
+            store = bridge.load_fixtures(path)
+        self.assertEqual(list(store.invitations), list(self.store.invitations))
+        self.assertEqual(
+            sum(i.collection == "invitationResults" for i in store.issues), 4
+        )
+        plan = bridge.plan_invite_batch(
+            ["c01", "c02"], bridge.InviteContext(store, "spring")
+        )
+        self.assertEqual([r.reason for r in plan.rows], ["history_unverified", None])
+
+    def test_execution_evidence_preserves_status_and_retry_responsibility(self) -> None:
+        rows = {
+            key: bridge.explain_invitation(key, value)
+            for key, value in self.store.invitations.items()
+        }
+        for key, row in rows.items():
+            status = self.store.invitations[key].status
+            self.assertEqual(row["object_id"], key)
+            self.assertEqual(row["confidence"], 1)
+            self.assertEqual(
+                row["evidence"][0],
+                {
+                    "object_id": key,
+                    "source": "invitation",
+                    "field": "status",
+                    "value": status,
+                },
+            )
+            if status != "sent":
+                self.assertNotIn("已发送", row["conclusion"])
+            self.assertNotIn("已送达", row["conclusion"])
+        self.assertEqual(rows["i1"]["category"], "需补信息")
+        self.assertEqual(rows["i2"]["category"], "可推进")
+        self.assertIn("入队", rows["i3"]["conclusion"])
+        self.assertIn("已发送", rows["i4"]["conclusion"])
+        retry = rows["i5"]
+        self.assertEqual(retry["category"], "可推进")
+        self.assertIn("失败", retry["conclusion"])
+        self.assertIn("需重试", retry["recommended_next_action"])
+        self.assertIn("服务端", retry["recommended_next_action"])
+        self.assertEqual(retry["evidence"][1]["value"], "drain_budget_exceeded")
+
+    def test_partial_history_does_not_expose_or_invent_reason(self) -> None:
+        for status in ("failed", "duplicate", "skipped"):
+            for reason in (None, "untrusted_detail"):
+                item = bridge.Invitation(
+                    "p", "c", bridge.InvitationStatus(status), reason
+                )
+                row = bridge.explain_invitation("i", item)
+                self.assertEqual(row["confidence"], 0.5)
+                self.assertEqual(row["category"], "需补信息")
+                self.assertEqual(len(row["evidence"]), 1)
+                self.assertNotIn("untrusted_detail", str(row))
+
+    def test_explicit_batch_never_expands_to_every_invitation_in_project(self) -> None:
+        result = bridge.summarize_invitations("batch_02", ["i1", "i2"], self.store)
+        self.assertEqual(result["category"], "需补信息")
+        self.assertEqual(result["blockers"], ["no_email", "duplicate_email"])
+        self.assertIn("没有全部发出", result["conclusion"])
+        self.assertEqual(
+            [f["object_id"] for f in result["evidence"]], ["i1", "i1", "i2", "i2"]
+        )
+        self.assertNotIn("已发送", str(result))
+
+    def test_incomplete_or_unrelated_history_cannot_prove_batch_success(self) -> None:
+        for members in ([], ["unknown"], ["i4", "i7"]):
+            row = bridge.summarize_invitations("batch", members, self.store)
+            self.assertEqual(row["confidence"], 0)
+            self.assertEqual(row["category"], "需补信息")
+            self.assertEqual(row["evidence"], [])
+        partial = bridge.summarize_invitations("batch", ["i4", "unknown"], self.store)
+        self.assertEqual(partial["confidence"], 0.5)
+        self.assertEqual(partial["category"], "需补信息")
+        self.assertNotIn("全部已发送", str(partial))
+        queued = bridge.summarize_invitations("batch", ["i3", "i4", "i5"], self.store)
+        self.assertNotIn("全部已发送", str(queued))
+        self.assertIn("需重试", queued["recommended_next_action"])
+        sent = bridge.summarize_invitations("batch", ["i4"], self.store)
+        self.assertIn("全部已发送", sent["conclusion"])
+        self.assertNotIn("已送达", str(sent))
