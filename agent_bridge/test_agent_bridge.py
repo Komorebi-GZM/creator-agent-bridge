@@ -757,7 +757,13 @@ class InvitationTests(unittest.TestCase):
         data = document()
         data["projects"] = [{"projectId": "p", "expiresAt": "2026-02-01T00:00:00Z"}]
         data["creators"] = [
-            {"creatorId": str(i), "name": str(i), "hasContact": True} for i in range(n)
+            {
+                "creatorId": str(i),
+                "name": str(i),
+                "platform": "TikTok",
+                "hasContact": True,
+            }
+            for i in range(n)
         ]
         data["serverContacts"] = [
             {"creatorId": str(i), "email": f"box{i}@example.invalid"} for i in range(n)
@@ -808,3 +814,70 @@ class InvitationTests(unittest.TestCase):
         plan = bridge.plan_invite_batch(["0", "1"], context)
         self.assertEqual([row.status for row in plan.rows], ["duplicate", "eligible"])
         self.assertEqual(plan.unique_emails, 1)
+
+    def test_broken_history_is_neither_permission_nor_proof_of_invitation(self) -> None:
+        history = [
+            {
+                "invitationId": "h",
+                "projectId": "p",
+                "creatorId": "0",
+                "status": "unknown",
+            }
+        ]
+        plan = bridge.plan_invite_batch(
+            ["0", "1"], self.generated_context(2, history=history)
+        )
+        self.assertEqual(
+            [(r.status, r.reason) for r in plan.rows],
+            [("failed", "history_unverified"), ("eligible", None)],
+        )
+        self.assertEqual(plan.unique_emails, 1)
+
+    def test_all_conflicting_history_rows_remain_unsafe(self) -> None:
+        history = [
+            {"invitationId": "h", "projectId": "p", "creatorId": key, "status": "sent"}
+            for key in ("0", "1")
+        ]
+        plan = bridge.plan_invite_batch(
+            ["0", "1", "2"], self.generated_context(3, history=history)
+        )
+        self.assertEqual(
+            [r.status for r in plan.rows], ["failed", "failed", "eligible"]
+        )
+
+    def test_unidentified_creator_blocks_only_affected_project(self) -> None:
+        for scope in ("other", "p"):
+            history: list[bridge.Row] = [
+                {"invitationId": "h", "projectId": scope, "status": "queued"},
+                {
+                    "invitationId": "i",
+                    "projectId": scope,
+                    "creatorId": [],
+                    "status": "sent",
+                },
+            ]
+            context = self.generated_context(2, history=history)
+            if scope == "p":
+                with self.assertRaisesRegex(bridge.RuleError, "^history_unverified$"):
+                    bridge.plan_invite_batch(["0", "1"], context)
+            else:
+                self.assertEqual(
+                    bridge.plan_invite_batch(["0", "1"], context).unique_emails, 2
+                )
+
+    def test_untraceable_history_stops_plans_but_not_search(self) -> None:
+        context = self.generated_context(
+            1, history=[{"invitationId": "h", "status": "sent"}]
+        )
+        with self.assertRaisesRegex(bridge.RuleError, "^history_unverified$"):
+            bridge.plan_invite_batch(["0"], context)
+        self.assertTrue(context.store.issues)
+        self.assertEqual(
+            len(
+                bridge.filter_creators(
+                    list(context.store.creators.values()),
+                    {"region": "Global", "language": "all"},
+                )
+            ),
+            1,
+        )

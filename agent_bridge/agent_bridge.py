@@ -74,6 +74,7 @@ class FixtureStore:
     creators: dict[str, Row]
     _contacts: dict[str, str] = field(repr=False)
     invitations: dict[str, Invitation]
+    uncertain_history: frozenset[tuple[str | None, str | None]] = field(repr=False)
     threads: dict[str, QuoteThread]
     scenarios: dict[str, Scenario]
     issues: tuple[FixtureIssue, ...]
@@ -267,6 +268,19 @@ def load_fixtures(path: Path) -> FixtureStore:
         _invitation,
         issues,
     )
+    # Keep only trustworthy scope identifiers from quarantined history.
+    uncertain: set[tuple[str | None, str | None]] = set()
+    for issue in issues:
+        if issue.collection == "invitationResults":
+            damaged = raw["invitationResults"][issue.row - 1]
+            record = damaged if isinstance(damaged, dict) else {}
+            project_id, creator_id = record.get("projectId"), record.get("creatorId")
+            uncertain.add(
+                (
+                    project_id if _valid_id(project_id) else None,
+                    creator_id if _valid_id(creator_id) else None,
+                )
+            )
     threads = _index(raw, "negotiationThreads", "threadId", _thread, issues)
     responses = _index(raw, "mockResponses", "responseId", _response, issues)
     scenarios = _index(
@@ -278,6 +292,7 @@ def load_fixtures(path: Path) -> FixtureStore:
         creators=creators,
         _contacts=contacts,
         invitations=invitations,
+        uncertain_history=frozenset(uncertain),
         threads=threads,
         scenarios=scenarios,
         issues=tuple(issues),
@@ -454,6 +469,9 @@ def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan
     current = store.projects.get(project.project_id)
     if current is None:
         raise RuleError("not_found")
+    uncertain = store.uncertain_history
+    if (None, None) in uncertain or (current.project_id, None) in uncertain:
+        raise RuleError("history_unverified")
     blocked = store.blocked_creators(current.project_id)
     seen: set[str] = set()
     emails: set[str] = set()
@@ -462,6 +480,8 @@ def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan
         reason: str | None
         if creator_id not in store.creators:
             status, reason = "failed", "not_found"
+        elif (current.project_id, creator_id) in uncertain:
+            status, reason = "failed", "history_unverified"
         elif current.expired:
             status, reason = "skipped", "project_expired"
         elif creator_id in seen:
