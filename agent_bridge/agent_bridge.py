@@ -406,3 +406,75 @@ def filter_creators(creators: list[Row], criteria: object) -> list[Row]:
             continue
         selected.append(row)
     return sorted(selected, key=lambda row: row.get("avgViews", -1), reverse=True)
+
+
+@dataclass(frozen=True)
+class InviteContext:
+    """Bound by the mock service, never deserialized from agent parameters."""
+
+    store: FixtureStore = field(repr=False)
+    project_id: str
+
+
+@dataclass(frozen=True)
+class PlanRow:
+    line: int
+    creator_id: str
+    status: str
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class InvitePlan:
+    rows: tuple[PlanRow, ...]
+    unique_emails: int
+
+    @property
+    def blocker(self) -> str | None:
+        return "email_limit" if self.unique_emails > 200 else None
+
+    @property
+    def can_confirm(self) -> bool:
+        """Permit review of eligible rows only, never automatic execution."""
+        return self.unique_emails > 0 and self.blocker is None
+
+
+def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan:
+    if not isinstance(creators, list) or not creators:
+        raise RuleError("invalid_input")
+    if len(creators) > 1000:
+        raise RuleError("row_limit")
+    if (
+        not isinstance(project, InviteContext)
+        or not _valid_id(project.project_id)
+        or not all(map(_valid_id, creators))
+    ):
+        raise RuleError("invalid_input")
+    store = project.store
+    current = store.projects.get(project.project_id)
+    if current is None:
+        raise RuleError("not_found")
+    blocked = store.blocked_creators(current.project_id)
+    seen: set[str] = set()
+    emails: set[str] = set()
+    rows = []
+    for line, creator_id in enumerate(creators, 1):
+        reason: str | None
+        if creator_id not in store.creators:
+            status, reason = "failed", "not_found"
+        elif current.expired:
+            status, reason = "skipped", "project_expired"
+        elif creator_id in seen:
+            status, reason = "duplicate", "duplicate_in_request"
+        elif creator_id in blocked:
+            status, reason = "duplicate", "already_invited"
+        elif (key := store.email_key(creator_id)) is None:
+            status, reason = "skipped", "no_email"
+        elif key in emails:
+            status, reason = "duplicate", "duplicate_email"
+        else:
+            emails.add(key)
+            status, reason = "eligible", None
+        seen.add(creator_id)
+        rows.append(PlanRow(line, creator_id, status, reason))
+    return InvitePlan(tuple(rows), len(emails))

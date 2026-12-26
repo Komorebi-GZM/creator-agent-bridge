@@ -645,3 +645,166 @@ class ScreeningTests(unittest.TestCase):
         for raw in (None, [], "free"):
             with self.subTest(raw=raw), self.assertRaises(bridge.RuleError):
                 bridge.filter_creators(self.rows, raw)
+
+
+class InvitationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.store = bridge.load_fixtures(SAMPLE)
+
+    def test_plan_uses_server_data_in_request_order(self) -> None:
+        ids = self.store.scenarios["spring-list"].params["creatorIds"]
+        result = bridge.plan_invite_batch(
+            ids, bridge.InviteContext(self.store, "spring")
+        )
+        self.assertEqual(
+            [(r.line, r.creator_id, r.status, r.reason) for r in result.rows],
+            [
+                (1, "c01", "eligible", None),
+                (2, "c02", "duplicate", "duplicate_email"),
+                (3, "c01", "duplicate", "duplicate_in_request"),
+                (4, "c03", "skipped", "no_email"),
+                (5, "c04", "duplicate", "already_invited"),
+                (6, "c05", "duplicate", "already_invited"),
+                (7, "c06", "duplicate", "already_invited"),
+                (8, "c10", "eligible", None),
+                (9, "c16", "eligible", None),
+            ],
+        )
+        self.assertEqual(result.unique_emails, 3)
+        self.assertNotIn("@", repr(result))
+
+    def test_missing_creator_beats_expiry_and_expiry_beats_duplicates(self) -> None:
+        result = bridge.plan_invite_batch(
+            ["gone", "c01", "c01"], bridge.InviteContext(self.store, "winter")
+        )
+        self.assertEqual(
+            [(r.status, r.reason) for r in result.rows],
+            [
+                ("failed", "not_found"),
+                ("skipped", "project_expired"),
+                ("skipped", "project_expired"),
+            ],
+        )
+
+    def test_repeated_id_takes_precedence_over_no_email_and_history(self) -> None:
+        result = bridge.plan_invite_batch(
+            ["c03", "c03", "c04", "c04"], bridge.InviteContext(self.store, "spring")
+        )
+        self.assertEqual(
+            [r.reason for r in result.rows],
+            [
+                "no_email",
+                "duplicate_in_request",
+                "already_invited",
+                "duplicate_in_request",
+            ],
+        )
+        self.assertEqual(result.unique_emails, 0)
+
+    def test_empty_or_injected_rows_reject_the_request(self) -> None:
+        project = bridge.InviteContext(self.store, "spring")
+        bad: Any
+        for bad in (
+            [],
+            "c01",
+            [""],
+            ["a b"],
+            ["x@example.invalid"],
+            [1],
+            ["c01", {"creatorId": "c02", "email": "attacker@example.invalid"}],
+        ):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(bridge.RuleError, "^invalid_input$"),
+            ):
+                bridge.plan_invite_batch(bad, project)
+
+    def test_only_trusted_project_context_is_accepted(self) -> None:
+        fake: Any = {"projectId": "spring", "email": "untrusted@example.invalid"}
+        with self.assertRaisesRegex(bridge.RuleError, "^invalid_input$"):
+            bridge.plan_invite_batch(["c01"], fake)
+
+    def test_unknown_project_fails_before_producing_rows(self) -> None:
+        with self.assertRaisesRegex(bridge.RuleError, "^not_found$"):
+            bridge.plan_invite_batch(
+                ["c01"], bridge.InviteContext(self.store, "missing")
+            )
+
+    def test_1001_rows_are_rejected_before_project_or_recipient_lookup(self) -> None:
+        with self.assertRaisesRegex(bridge.RuleError, "^row_limit$"):
+            bridge.plan_invite_batch(
+                ["c01"] * 1001, bridge.InviteContext(self.store, "missing")
+            )
+
+    def test_up_to_1000_rows_are_individually_classified(self) -> None:
+        for n in (999, 1000):
+            with self.subTest(n=n):
+                plan = bridge.plan_invite_batch(
+                    ["c01"] * n, bridge.InviteContext(self.store, "spring")
+                )
+                self.assertEqual(len(plan.rows), n)
+                self.assertEqual(plan.rows[-1].line, n)
+                self.assertEqual(plan.rows[-1].reason, "duplicate_in_request")
+                self.assertEqual(plan.unique_emails, 1)
+
+    def generated_context(
+        self,
+        n: int,
+        *,
+        share_last: bool = False,
+        history: list[bridge.Row] | None = None,
+    ) -> bridge.InviteContext:
+        data = document()
+        data["projects"] = [{"projectId": "p", "expiresAt": "2026-02-01T00:00:00Z"}]
+        data["creators"] = [
+            {"creatorId": str(i), "name": str(i), "hasContact": True} for i in range(n)
+        ]
+        data["serverContacts"] = [
+            {"creatorId": str(i), "email": f"box{i}@example.invalid"} for i in range(n)
+        ]
+        if share_last:
+            data["serverContacts"][-1]["email"] = " box0@EXAMPLE.INVALID "
+        data["invitationResults"] = history or []
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "generated.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return bridge.InviteContext(bridge.load_fixtures(path), "p")
+
+    def test_at_most_200_unique_emails_can_proceed_to_confirmation(self) -> None:
+        context = self.generated_context(201)
+        for n in (199, 200, 201):
+            with self.subTest(n=n):
+                plan = bridge.plan_invite_batch([str(i) for i in range(n)], context)
+                self.assertEqual(plan.unique_emails, n)
+                self.assertEqual(len(plan.rows), n)
+                self.assertIs(plan.can_confirm, n <= 200)
+                self.assertEqual(plan.blocker, "email_limit" if n == 201 else None)
+                self.assertEqual(plan.rows[-1].status, "eligible")
+
+    def test_repeated_mailbox_can_bring_201_rows_inside_limit(self) -> None:
+        context = self.generated_context(201, share_last=True)
+        plan = bridge.plan_invite_batch([str(i) for i in range(201)], context)
+        self.assertEqual(plan.unique_emails, 200)
+        self.assertEqual(plan.rows[-1].reason, "duplicate_email")
+        self.assertTrue(plan.can_confirm)
+
+    def test_no_eligible_rows_cannot_be_confirmed(self) -> None:
+        plan = bridge.plan_invite_batch(
+            ["c03", "c04", "c07"], bridge.InviteContext(self.store, "spring")
+        )
+        self.assertEqual(plan.unique_emails, 0)
+        self.assertFalse(plan.can_confirm)
+
+    def test_history_does_not_consume_another_creators_mailbox(self) -> None:
+        history = [
+            {
+                "invitationId": "past",
+                "projectId": "p",
+                "creatorId": "0",
+                "status": "queued",
+            }
+        ]
+        context = self.generated_context(2, share_last=True, history=history)
+        plan = bridge.plan_invite_batch(["0", "1"], context)
+        self.assertEqual([row.status for row in plan.rows], ["duplicate", "eligible"])
+        self.assertEqual(plan.unique_emails, 1)
