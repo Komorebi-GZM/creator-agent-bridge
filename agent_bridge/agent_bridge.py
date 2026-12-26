@@ -48,12 +48,34 @@ class Invitation:
 
 
 @dataclass(frozen=True)
+class QuoteThread:
+    deliverables: list[object] = field(repr=False)
+    items: list[object] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class MockResponse:
+    status: int
+    retry_after: int | None
+    raw_body: str | None = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Scenario:
+    tool: str
+    params: Row = field(repr=False)
+    response: MockResponse | None
+
+
+@dataclass(frozen=True)
 class FixtureStore:
     reference_time: datetime
     projects: dict[str, Project]
     creators: dict[str, Row]
     _contacts: dict[str, str] = field(repr=False)
     invitations: dict[str, Invitation]
+    threads: dict[str, QuoteThread]
+    scenarios: dict[str, Scenario]
     issues: tuple[FixtureIssue, ...]
 
     def blocked_creators(self, project_id: str) -> set[str]:
@@ -117,6 +139,41 @@ def _invitation(row: Row) -> Invitation:
     return Invitation(project, creator, status, reason)
 
 
+def _thread(row: Row) -> QuoteThread:
+    deliverables, items = row["deliverables"], row["negotiationItems"]
+    if not isinstance(deliverables, list) or not isinstance(items, list):
+        raise FixtureError("invalid_input")
+    return QuoteThread(deliverables, items)
+
+
+def _response(row: Row) -> MockResponse:
+    status, retry, body = row["status"], row.get("retryAfter"), row.get("rawBody")
+    if type(status) is not int or not 100 <= status <= 599:
+        raise FixtureError("invalid_input")
+    if retry is not None and (type(retry) is not int or retry < 0):
+        raise FixtureError("invalid_input")
+    if body is not None and not isinstance(body, str):
+        raise FixtureError("invalid_input")
+    return MockResponse(status, retry, body)
+
+
+def _scenario(row: Row, responses: dict[str, MockResponse]) -> Scenario:
+    tool, params = row["tool"], row["params"]
+    if not isinstance(params, dict) or tool not in (
+        "screen_creators",
+        "plan_invite_batch",
+        "draft_negotiation",
+    ):
+        raise FixtureError("invalid_input")
+    response = None
+    if "mockResponseId" in row:
+        key = row["mockResponseId"]
+        if not _valid_id(key) or key not in responses:
+            raise FixtureError("invalid_reference")
+        response = responses[key]
+    return Scenario(tool, params, response)
+
+
 def _valid_id(value: object) -> bool:
     return (
         isinstance(value, str)
@@ -127,13 +184,16 @@ def _valid_id(value: object) -> bool:
 
 
 def _index[T](
-    rows: list[Row],
+    data: Row,
     collection: str,
     key: str,
     parse: Callable[[Row], T],
     issues: list[FixtureIssue],
 ) -> dict[str, T]:
     """Quarantine every copy of a conflicting primary key, even the first."""
+    rows = data.get(collection)
+    if not isinstance(rows, list):
+        raise FixtureError("invalid_collection")
     counts = Counter(
         row[key] for row in rows if isinstance(row, dict) and _valid_id(row.get(key))
     )
@@ -184,38 +244,41 @@ def load_fixtures(path: Path) -> FixtureStore:
         raise FixtureError("missing_field") from None
     except ValueError:
         raise FixtureError("invalid_reference_time") from None
-    for key in (
-        "creators",
-        "serverContacts",
-        "projects",
-        "negotiationThreads",
-        "invitationResults",
-        "scenarios",
-        "mockResponses",
-    ):
-        if not isinstance(raw.get(key), list):
-            raise FixtureError("invalid_collection")
     issues: list[FixtureIssue] = []
     projects = _index(
-        raw["projects"],
+        raw,
         "projects",
         "projectId",
         lambda row: Project(row["projectId"], now >= _timestamp(row["expiresAt"])),
         issues,
     )
-    creators = _index(raw["creators"], "creators", "creatorId", _creator, issues)
+    creators = _index(raw, "creators", "creatorId", _creator, issues)
     contacts = _index(
-        raw["serverContacts"],
+        raw,
         "serverContacts",
         "creatorId",
         lambda row: row["email"] if isinstance(row["email"], str) else "",
         issues,
     )
     invitations = _index(
-        raw["invitationResults"],
+        raw,
         "invitationResults",
         "invitationId",
         _invitation,
         issues,
     )
-    return FixtureStore(now, projects, creators, contacts, invitations, tuple(issues))
+    threads = _index(raw, "negotiationThreads", "threadId", _thread, issues)
+    responses = _index(raw, "mockResponses", "responseId", _response, issues)
+    scenarios = _index(
+        raw, "scenarios", "scenarioId", lambda row: _scenario(row, responses), issues
+    )
+    return FixtureStore(
+        reference_time=now,
+        projects=projects,
+        creators=creators,
+        _contacts=contacts,
+        invitations=invitations,
+        threads=threads,
+        scenarios=scenarios,
+        issues=tuple(issues),
+    )

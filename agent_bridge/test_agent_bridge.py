@@ -241,3 +241,121 @@ class FixtureTests(unittest.TestCase):
             ["invalid_input", "missing_field", "invalid_input"],
         )
         self.assertFalse(store.invitations)
+
+    def test_threads_preserve_mismatches_for_business_review(self) -> None:
+        self.data["negotiationThreads"] = [
+            {"threadId": "incomplete", "deliverables": ["video"]},
+            {
+                "threadId": "mismatch",
+                "deliverables": ["video", "live"],
+                "negotiationItems": [{"price": 500}],
+            },
+        ]
+        store = self.load()
+        self.assertEqual(
+            [(i.collection, i.row, i.reason) for i in store.issues],
+            [("negotiationThreads", 1, "missing_field")],
+        )
+        thread = store.threads["mismatch"]
+        self.assertEqual(thread.deliverables, ["video", "live"])
+        self.assertEqual(thread.items, [{"price": 500}])
+
+    def test_fault_is_bound_to_one_scenario_not_to_tool_parameters(self) -> None:
+        self.data["mockResponses"] = [
+            {"responseId": "bad", "status": 200, "rawBody": "{broken"},
+            {"responseId": "quota", "status": 429, "retryAfter": 12},
+        ]
+        self.data["scenarios"] = [
+            {
+                "scenarioId": "a",
+                "tool": "screen_creators",
+                "params": {},
+                "mockResponseId": "bad",
+            },
+            {
+                "scenarioId": "b",
+                "tool": "screen_creators",
+                "params": {},
+                "mockResponseId": "quota",
+            },
+            {"scenarioId": "c", "tool": "screen_creators", "params": {}},
+        ]
+        store = self.load()
+        self.assertEqual(list(store.scenarios), ["a", "b", "c"])
+        bad, quota = store.scenarios["a"].response, store.scenarios["b"].response
+        if bad is None or quota is None:
+            self.fail("injected responses must be present")
+        self.assertEqual(bad.raw_body, "{broken")
+        self.assertEqual(quota.retry_after, 12)
+        self.assertIsNone(store.scenarios["c"].response)
+        self.assertNotIn("broken", repr(store))
+
+    def test_rejected_scenarios_never_fall_back_to_normal_calls(self) -> None:
+        self.data["mockResponses"] = [
+            {"responseId": "r", "status": 401},
+            {"responseId": "r", "status": 403},
+        ]
+        self.data["scenarios"] = [
+            {
+                "scenarioId": "s1",
+                "tool": "screen_creators",
+                "params": {},
+                "mockResponseId": "r",
+            },
+            {"scenarioId": "s2", "tool": "send", "params": {}},
+            {"scenarioId": "s3", "tool": "draft_negotiation"},
+            {
+                "scenarioId": "s4",
+                "tool": "plan_invite_batch",
+                "params": {"projectId": "p", "creatorIds": ["a", "a"]},
+            },
+        ]
+        store = self.load()
+        self.assertEqual(list(store.scenarios), ["s4"])
+        self.assertEqual(store.scenarios["s4"].params["creatorIds"], ["a", "a"])
+        self.assertEqual(
+            [i.reason for i in store.issues],
+            [
+                "duplicate_id",
+                "duplicate_id",
+                "invalid_reference",
+                "invalid_input",
+                "missing_field",
+            ],
+        )
+
+    def test_non_list_thread_contents_are_not_counted_as_items(self) -> None:
+        self.data["negotiationThreads"] = [
+            {"threadId": "t", "deliverables": "abc", "negotiationItems": [1, 2, 3]},
+            {"threadId": "u", "deliverables": [], "negotiationItems": {}},
+        ]
+        store = self.load()
+        self.assertFalse(store.threads)
+        self.assertEqual([e.row for e in store.issues], [1, 2])
+
+    def test_invalid_fault_metadata_is_quarantined_without_exposing_body(self) -> None:
+        self.data["mockResponses"] = [
+            {"responseId": "a", "status": "429"},
+            {"responseId": "b", "status": 429, "retryAfter": True},
+            {"responseId": "c", "status": 429, "retryAfter": -1},
+            {"responseId": "d", "status": 200, "rawBody": {"debug": "private"}},
+            {"responseId": "e", "status": 700},
+        ]
+        self.data["scenarios"] = [
+            {
+                "scenarioId": "a",
+                "tool": "screen_creators",
+                "params": [],
+                "mockResponseId": "a",
+            }
+        ]
+        store = self.load()
+        self.assertEqual(len(store.issues), 6)
+        self.assertFalse(store.scenarios)
+        self.assertNotIn("private", repr(store))
+
+    def test_parameters_must_be_an_object_before_dispatch(self) -> None:
+        self.data["scenarios"] = [
+            {"scenarioId": "s", "tool": "screen_creators", "params": None}
+        ]
+        self.assertFalse(self.load().scenarios)
