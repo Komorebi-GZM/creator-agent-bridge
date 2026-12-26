@@ -1096,3 +1096,32 @@ def run_scenario(
     except RuleError as error:
         return _failure(key, scenario.params, error)
     return _failure(key, scenario.params, RuleError("unknown"))
+
+
+def run_workflow(
+    store: FixtureStore, call_tool: CallTool | None = None
+) -> WorkflowResult:
+    """Process loader diagnostics, independent tool calls and recorded invitations in order."""
+    result = WorkflowResult()
+    for issue in store.issues:
+        key = f"{issue.collection}:{issue.row}"
+        reason = "missing_field" if issue.reason == "missing_field" else "invalid_input"
+        result.errors.append({"object_id": key, "reason": issue.reason})
+        result.outputs.append(
+            _output(
+                key,
+                *_FAILURES[reason],
+                [_fact("tool", key, "reason", reason)],
+                issue.reason,
+            )
+        )
+    for key, scenario in store.scenarios.items():
+        batch = run_scenario(key, scenario, store, call_tool)
+        result.outputs.extend(batch.outputs)
+        result.errors.extend(batch.errors)
+    for key, item in store.invitations.items():
+        row = explain_invitation(key, item)
+        if "history_unverified" in row["blockers"]:
+            result.errors.append({"object_id": key, "reason": "history_unverified"})
+        result.outputs.append(row)
+    return result

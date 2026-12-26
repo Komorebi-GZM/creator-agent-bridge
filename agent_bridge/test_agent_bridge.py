@@ -1440,3 +1440,53 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result.errors, [{"object_id": "s", "reason": "invalid_json"}])
         self.assertNotIn("private", repr(result))
         self.assertNotIn("hidden", repr(result))
+
+    def test_end_to_end_is_deterministic_and_faults_do_not_stop_last_quote(
+        self,
+    ) -> None:
+        result = bridge.run_workflow(self.store)
+        self.assertEqual(result, bridge.run_workflow(self.store))
+        self.assertEqual(len(result.outputs), 33)
+        self.assertEqual(
+            [e["reason"] for e in result.errors],
+            ["missing_field", "http_429", "http_401", "http_403", "invalid_json"],
+        )
+        self.assertEqual(result.errors[0]["object_id"], "creators:15")
+        self.assertEqual({r["category"] for r in result.outputs}, set(bridge.Category))
+        lookup = {r["object_id"]: r for r in result.outputs}
+        self.assertEqual(len(lookup), len(result.outputs))
+        self.assertEqual(lookup["quote-ready"]["category"], "需人确认")
+        self.assertEqual(lookup["i5"]["blockers"], ["drain_budget_exceeded"])
+        self.assertNotIn("batch_02", lookup)
+        self.assertNotIn("@", repr(result))
+        self.assertNotIn("3200", repr(result))
+        self.assertNotIn('{"creators":', repr(result))
+
+    def test_injected_adapter_is_used_even_after_a_failure(self) -> None:
+        self.store.scenarios.clear()
+        for name in ("bad", "ok"):
+            self.store.scenarios[name] = bridge.Scenario("screen_creators", {}, None)
+        adapter = Mock(side_effect=[OSError("sensitive"), []])
+        result = bridge.run_workflow(self.store, adapter)
+        self.assertEqual(adapter.call_count, 2)
+        self.assertEqual(result.errors[-1], {"object_id": "bad", "reason": "unknown"})
+        self.assertEqual(result.outputs[2]["category"], "可推进")
+        self.assertNotIn("sensitive", str(result))
+
+    def test_damaged_invitation_history_cannot_produce_a_sent_claim(self) -> None:
+        data = json.loads(SAMPLE.read_text())
+        data["invitationResults"][3]["reason"] = "no_email"
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text(json.dumps(data))
+            result = bridge.run_workflow(bridge.load_fixtures(path))
+        by_key = {r["object_id"]: r for r in result.outputs}
+        self.assertNotIn("i4", by_key)
+        self.assertEqual(by_key["invitationResults:4"]["category"], "需补信息")
+        failed = by_key["spring-list:6:c05"]
+        self.assertEqual(failed["blockers"], ["history_unverified"])
+        self.assertEqual([f["value"] for f in failed["evidence"]], ["failed"])
+        self.assertIn(
+            {"object_id": "spring-list:6:c05", "reason": "history_unverified"},
+            result.errors,
+        )
