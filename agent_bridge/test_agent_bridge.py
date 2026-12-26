@@ -461,3 +461,187 @@ class NegotiationTests(unittest.TestCase):
         self.assertTrue(result.aligned)
         self.assertEqual(items, [{"price": 34567, "remark": "private"}])
         self.assertNotIn("34567", repr(result))
+
+
+class ScreeningTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.store = bridge.load_fixtures(SAMPLE)
+        self.rows = list(self.store.creators.values())
+
+    def ids(self, criteria: bridge.Row) -> list[str]:
+        return [r["creatorId"] for r in bridge.filter_creators(self.rows, criteria)]
+
+    def test_defaults_rank_only_contactable_tiktok_creators(self) -> None:
+        self.assertEqual(self.ids({}), ["c11", "c12", "c13"])
+
+    def test_order_is_stable_with_missing_views_last_and_zero_before_missing(
+        self,
+    ) -> None:
+        self.rows = [
+            {
+                "creatorId": key,
+                "name": key,
+                "platform": "TikTok",
+                "hasContact": True,
+                **values,
+            }
+            for key, values in (
+                ("x", {}),
+                ("z", {"avgViews": 0}),
+                ("b", {"avgViews": 20}),
+                ("a", {"avgViews": 20}),
+            )
+        ]
+        self.assertEqual(self.ids({}), ["b", "a", "z", "x"])
+        self.assertEqual([r["creatorId"] for r in self.rows], ["x", "z", "b", "a"])
+
+    def test_non_boolean_or_missing_contact_is_excluded(self) -> None:
+        base = self.store.creators["c11"]
+        self.rows = [
+            {**base, "hasContact": value} for value in (1, "true", None, False)
+        ]
+        self.rows.append({k: v for k, v in base.items() if k != "hasContact"})
+        self.assertEqual(self.ids({}), [])
+
+    def test_result_is_a_detached_projection_without_private_fields(self) -> None:
+        row = {
+            **self.store.creators["c11"],
+            "email": "bad@example.invalid",
+            "internal": "sensitive",
+        }
+        result = bridge.filter_creators([row], {})
+        self.assertNotIn("internal", result[0])
+        self.assertNotIn("email", result[0])
+        result[0]["name"] = "edited"
+        self.assertEqual(row["name"], "Studio Juniper")
+
+    def test_platform_and_demographics_apply_together(self) -> None:
+        self.assertEqual(
+            self.ids({"platform": "Douyin", "gender": "female", "skinTone": "T3"}),
+            ["c02"],
+        )
+
+    def test_supported_code_without_candidates_is_an_empty_result(self) -> None:
+        self.assertEqual(self.ids({"region": "CN"}), [])
+        self.assertEqual(self.ids({"platform": "Douyin", "gender": "male"}), [])
+
+    def test_dictionaries_reject_unknown_values_even_on_empty_catalogue(self) -> None:
+        self.rows = []
+        for key, value in [
+            ("platform", "tiktok"),
+            ("region", " XX "),
+            ("language", ""),
+            ("gender", 1),
+            ("skinTone", "T0"),
+            ("mode", "other"),
+        ]:
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(bridge.RuleError, "invalid_input"),
+            ):
+                self.ids({key: value})
+
+    def test_keyword_only_matches_name_with_language_and_region(self) -> None:
+        criteria = {
+            "mode": "keyword",
+            "aiQuery": "  STudIO ",
+            "region": "GB",
+            "language": "en",
+        }
+        self.assertEqual(self.ids(criteria), ["c12"])
+        self.assertEqual(self.ids({**criteria, "language": "fr"}), [])
+        self.assertEqual(self.ids({"mode": "keyword", "aiQuery": "c11"}), [])
+
+    def test_keyword_uses_unicode_casefold(self) -> None:
+        self.rows = [{**self.store.creators["c11"], "name": "Straße"}]
+        self.assertEqual(self.ids({"mode": "keyword", "aiQuery": "STRASSE"}), ["c11"])
+        self.assertEqual(self.ids({"mode": "keyword", "aiQuery": "road"}), [])
+
+    def test_unsupported_or_ambiguous_conditions_are_rejected(self) -> None:
+        for key in (
+            "hasContact",
+            "email",
+            "city",
+            "category",
+            "balance",
+            "threadVersion",
+        ):
+            with self.subTest(key=key), self.assertRaises(bridge.RuleError):
+                self.ids({key: "value"})
+        for bad in (
+            {"mode": "keyword"},
+            {"mode": "keyword", "aiQuery": "  "},
+            {"mode": "keyword", "aiQuery": 1},
+            {"aiQuery": "x"},
+            {"mode": "pro", "aiQuery": "x"},
+        ):
+            with self.subTest(criteria=bad), self.assertRaises(bridge.RuleError):
+                self.ids(bad)
+
+    def test_china_example_includes_both_endpoints(self) -> None:
+        params = self.store.scenarios["china"].params
+        found = self.ids(params)
+        self.assertEqual(
+            found, ["c04", "c16", "c05", "c01", "c02", "c10", "c06", "c03"]
+        )
+
+    def test_view_bounds_do_not_round_or_match_missing_values(self) -> None:
+        exact = self.ids(
+            {"platform": "Douyin", "avgViewsMin": 32800.5, "avgViewsMax": 32800.5}
+        )
+        low = self.ids({"platform": "Douyin", "avgViewsMax": 32800.49})
+        self.assertEqual(exact, ["c10"])
+        self.assertEqual(low, ["c08", "c06", "c03"])
+
+    def test_integer_valued_float_and_zero_are_valid_counts(self) -> None:
+        self.assertEqual(
+            self.ids({"followerMin": 82000.0, "followerMax": 82000}), ["c11"]
+        )
+        self.assertEqual(self.ids({"followerMax": 0}), [])
+
+    def test_numeric_filters_do_not_coerce_invalid_types_or_infinity(self) -> None:
+        for field in ("followerMin", "followerMax", "avgViewsMin", "avgViewsMax"):
+            for value in (
+                False,
+                True,
+                -1,
+                None,
+                "20",
+                float("nan"),
+                float("inf"),
+                float("-inf"),
+            ):
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaises(bridge.RuleError),
+                ):
+                    self.ids({field: value})
+        with self.assertRaises(bridge.RuleError):
+            self.ids({"followerMin": 1.5})
+
+    def test_reversed_ranges_are_rejected_before_matching(self) -> None:
+        self.rows = []
+        for key in ("follower", "avgViews"):
+            with self.subTest(key=key), self.assertRaises(bridge.RuleError):
+                self.ids({key + "Min": 3, key + "Max": 2})
+
+    def test_invalid_candidate_does_not_break_or_contaminate_other_matches(
+        self,
+    ) -> None:
+        good = self.store.creators["c11"]
+        self.rows = [
+            {**good, "creatorId": "fake@example.invalid"},
+            {**good, "name": None},
+            {**good, "avgViews": False},
+            {k: v for k, v in good.items() if k != "creatorId"},
+            {**good, "avgViews": "1000"},
+            good,
+        ]
+        result = self.ids({"mode": "keyword", "aiQuery": "studio", "avgViewsMin": 0})
+        self.assertEqual(result, ["c11"])
+
+    def test_bad_criteria_never_pass_as_default_filters(self) -> None:
+        raw: object
+        for raw in (None, [], "free"):
+            with self.subTest(raw=raw), self.assertRaises(bridge.RuleError):
+                bridge.filter_creators(self.rows, raw)

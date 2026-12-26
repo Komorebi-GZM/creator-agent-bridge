@@ -309,3 +309,100 @@ def check_negotiation_items(items: object, deliverables: object) -> Alignment:
     if not isinstance(items, list) or not isinstance(deliverables, list):
         raise RuleError("invalid_input")
     return Alignment(len(items), len(deliverables))
+
+
+# Simulated platform catalogue, independent of the current result set.
+_SCREEN_CODES = {
+    "platform": ("TikTok", "Douyin"),
+    "region": ("Global", "CN", "US", "GB", "FR", "CA"),
+    "language": ("all", "zh", "en", "fr"),
+    "gender": ("female", "male"),
+    "skinTone": ("T1", "T2", "T3", "T4", "T5", "T6"),
+}
+
+
+type Bounds = dict[str, tuple[int | float, int | float]]
+
+
+def _screen_conditions(criteria: object) -> tuple[Row, str, Bounds]:
+    allowed = {
+        "mode",
+        "aiQuery",
+        "followerMin",
+        "followerMax",
+        "avgViewsMin",
+        "avgViewsMax",
+    }
+    if (
+        not isinstance(criteria, dict)
+        or criteria.keys() - _SCREEN_CODES.keys() - allowed
+    ):
+        raise RuleError("invalid_input")
+    mode = criteria.get("mode", "pro")
+    keyword = criteria.get("aiQuery", "")
+    if mode not in ("pro", "keyword") or not isinstance(keyword, str):
+        raise RuleError("invalid_input")
+    if (mode == "keyword" and not keyword.strip()) or (
+        mode == "pro" and "aiQuery" in criteria
+    ):
+        raise RuleError("invalid_input")
+    exact = {"platform": "TikTok"}
+    for key, codes in _SCREEN_CODES.items():
+        if key in criteria:
+            if criteria[key] not in codes:
+                raise RuleError("invalid_input")
+            if criteria[key] not in ("Global", "all"):
+                exact[key] = criteria[key]
+    return exact, keyword.strip().casefold(), _screen_bounds(criteria)
+
+
+def _screen_bounds(criteria: Row) -> Bounds:
+    bounds: Bounds = {}
+    for prefix, name in (("follower", "followers"), ("avgViews", "avgViews")):
+        low, high = prefix + "Min", prefix + "Max"
+        if low not in criteria and high not in criteria:
+            continue
+        for key in (low, high):
+            if key not in criteria:
+                continue
+            value = criteria[key]
+            # JSON Schema accepts integer-valued numbers such as 1.0, but not true.
+            if type(value) is int:
+                continue
+            if type(value) is not float or not isfinite(value):
+                raise RuleError("invalid_input")
+            if prefix == "follower" and not value.is_integer():
+                raise RuleError("invalid_input")
+        minimum, maximum = criteria.get(low, 0), criteria.get(high, float("inf"))
+        if not 0 <= minimum <= maximum:
+            raise RuleError("invalid_input")
+        bounds[name] = (minimum, maximum)
+    return bounds
+
+
+def filter_creators(creators: list[Row], criteria: object) -> list[Row]:
+    """Return detached public rows, preserving input order among view-count ties."""
+    exact, keyword, bounds = _screen_conditions(criteria)
+    selected = []
+    for candidate in creators:
+        if (
+            not isinstance(candidate, dict)
+            or not _valid_id(candidate.get("creatorId"))
+            or candidate.get("hasContact") is not True
+        ):
+            continue
+        try:
+            row = _creator(candidate)
+        except FixtureError:
+            # The loader retains per-row diagnostics for workflow logging.
+            continue
+        if any(row.get(k) != v for k, v in exact.items()):
+            continue
+        if keyword and keyword not in row.get("name", "").casefold():
+            continue
+        if any(
+            k not in row or not lo <= row[k] <= hi for k, (lo, hi) in bounds.items()
+        ):
+            continue
+        selected.append(row)
+    return sorted(selected, key=lambda row: row.get("avgViews", -1), reverse=True)
