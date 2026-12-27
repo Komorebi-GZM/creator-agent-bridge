@@ -1962,6 +1962,48 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("仅展示", exact.outputs[0]["conclusion"])
         self.assertIn("creator001", exact.outputs[0]["conclusion"])
 
+    def test_mutation_mailbox_total_length_includes_at_and_dots(self) -> None:
+        for length in (253, 254, 255):
+            with self.subTest(length=length):
+                prefix = "a" * 64 + "@" + "b" * 63 + "." + "c" * 63 + "."
+                address = prefix + "d" * (length - len(prefix))
+                self.store._contacts["c01"] = " " + address + " "
+                plan = bridge.plan_invite_batch(
+                    ["c01"], bridge.InviteContext(self.store, "spring")
+                )
+                self.assertEqual(plan.unique_emails, int(length <= 254))
+                self.assertEqual(
+                    plan.rows[0].reason, None if length <= 254 else "no_email"
+                )
+
+    def test_mutation_cc_alone_denies_dispatch(self) -> None:
+        adapter = Mock()
+        params = {"projectId": "spring", "creatorIds": ["c01"], "cc": "hidden-marker"}
+        scenario = bridge.Scenario("plan_invite_batch", params, None)
+        result = bridge.run_scenario("s", scenario, self.store, adapter)
+        adapter.assert_not_called()
+        self.assertEqual(result.outputs[0]["blockers"], ["custom_recipient_forbidden"])
+        self.assertEqual(result.outputs[0]["category"], "越权拒绝")
+        self.assertNotIn("hidden-marker", repr(result))
+
+    def test_mutation_keyword_casefold_applies_to_query_and_name(self) -> None:
+        for name, query in (("STRASSE", "straße"), ("Die Straße", "STRASSE")):
+            with self.subTest(name=name, query=query):
+                candidate = {**self.store.creators["c11"], "name": name}
+                result = bridge.filter_creators(
+                    [candidate], {"mode": "keyword", "aiQuery": query}
+                )
+                self.assertEqual([c["creatorId"] for c in result], ["c11"])
+
+    def test_mutation_batch_deduplicates_blockers_in_first_seen_order(self) -> None:
+        self.store.invitations["another"] = self.store.invitations["i1"]
+        batch = bridge.summarize_invitations(
+            "batch", ["i1", "i2", "another"], self.store
+        )
+        self.assertEqual(batch["blockers"], ["no_email", "duplicate_email"])
+        self.assertEqual(len(batch["evidence"]), 6)
+        self.assertIn("2 条已跳过", batch["conclusion"])
+
     def test_http_and_json_faults_have_distinct_safe_actions(self) -> None:
         for name, code, category, action in (
             ("busy", "http_429", "成本受限", "15 秒"),
