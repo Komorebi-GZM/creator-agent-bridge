@@ -953,6 +953,51 @@ class InvitationTests(unittest.TestCase):
         self.assertEqual(plan.unique_emails, 0)
         self.assertFalse(plan.can_confirm)
 
+    def test_shared_history_blocks_mailbox_even_without_original_creator_in_request(
+        self,
+    ) -> None:
+        for status, reason in (
+            ("queued", None),
+            ("sent", None),
+            ("failed", "drain_budget_exceeded"),
+        ):
+            history = [
+                {
+                    "invitationId": "h",
+                    "projectId": "p",
+                    "creatorId": "0",
+                    "status": status,
+                    "reason": reason,
+                }
+            ]
+            ctx = self.generated_context(3, share_last=True, history=history)
+            for ids in (["2"], ["0", "2"], ["2", "0"]):
+                with self.subTest(status=status, ids=ids):
+                    plan = bridge.plan_invite_batch(ids, ctx)
+                    self.assertEqual(
+                        [(r.status, r.reason) for r in plan.rows],
+                        [("duplicate", "already_invited")] * len(ids),
+                    )
+                    self.assertEqual(plan.unique_emails, 0)
+                    self.assertNotIn("@", repr(plan))
+            other = bridge.InviteContext(ctx.store, "other")
+            self.assertEqual(bridge.plan_invite_batch(["2"], other).unique_emails, 1)
+
+    def test_shared_history_uses_cached_mailbox_when_old_contact_is_disabled(
+        self,
+    ) -> None:
+        history = [
+            {"invitationId": "h", "projectId": "p", "creatorId": "0", "status": "sent"}
+        ]
+        ctx = self.generated_context(3, share_last=True, history=history)
+        ctx.store.creators["0"]["hasContact"] = False
+        ctx.store._contacts["1"] = "Box0@example.invalid"
+        plan = bridge.plan_invite_batch(["2", "1", "0"], ctx)
+        self.assertEqual(
+            [r.reason for r in plan.rows], ["already_invited", None, "already_invited"]
+        )
+        self.assertEqual(plan.unique_emails, 1)
+
     def test_history_does_not_consume_another_creators_mailbox(self) -> None:
         history = [
             {
@@ -962,7 +1007,7 @@ class InvitationTests(unittest.TestCase):
                 "status": "queued",
             }
         ]
-        context = self.generated_context(2, share_last=True, history=history)
+        context = self.generated_context(2, history=history)
         plan = bridge.plan_invite_batch(["0", "1"], context)
         self.assertEqual([row.status for row in plan.rows], ["duplicate", "eligible"])
         self.assertEqual(plan.unique_emails, 1)

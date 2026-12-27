@@ -102,22 +102,26 @@ class FixtureStore:
         """Server-only comparison key. Never return it as a tool result."""
         if self.creators.get(creator_id, {}).get("hasContact") is not True:
             return None
-        address = self._contacts.get(creator_id, "").strip()
-        # Mock only: accept one unquoted ASCII mailbox with a dotted domain.
-        local, _, domain = address.partition("@")
-        if len(address) > 254 or len(local) > 64 or "." not in domain:
-            return None
-        if not all(
-            re.fullmatch(r"[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+", atom)
-            for atom in local.split(".")
-        ):
-            return None
-        if not all(
-            re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
-            for label in domain.split(".")
-        ):
-            return None
-        return f"{local}@{domain.lower()}"
+        return _mailbox_key(self._contacts.get(creator_id, ""))
+
+
+def _mailbox_key(address: str) -> str | None:
+    address = address.strip()
+    # Mock only: accept one unquoted ASCII mailbox with a dotted domain.
+    local, _, domain = address.partition("@")
+    if len(address) > 254 or len(local) > 64 or "." not in domain:
+        return None
+    if not all(
+        re.fullmatch(r"[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+", atom)
+        for atom in local.split(".")
+    ):
+        return None
+    if not all(
+        re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+        for label in domain.split(".")
+    ):
+        return None
+    return f"{local}@{domain.lower()}"
 
 
 def _creator(row: Row) -> Row:
@@ -557,6 +561,8 @@ def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan
     if (None, None) in uncertain or (project_id, None) in uncertain:
         raise RuleError("history_unverified")
     blocked = store.blocked_creators(project_id)
+    # A creator losing contact permission does not erase previous deliveries.
+    blocked_emails = {_mailbox_key(store._contacts.get(cid, "")) for cid in blocked}
     seen: set[str] = set()
     emails: set[str] = set()
     rows = []
@@ -574,6 +580,8 @@ def plan_invite_batch(creators: list[str], project: InviteContext) -> InvitePlan
             status, reason = "duplicate", "already_invited"
         elif (key := store.email_key(creator_id)) is None:
             status, reason = "skipped", "no_email"
+        elif key in blocked_emails:
+            status, reason = "duplicate", "already_invited"
         elif key in emails:
             status, reason = "duplicate", "duplicate_email"
         else:
