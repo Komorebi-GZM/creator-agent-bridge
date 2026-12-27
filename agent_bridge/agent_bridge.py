@@ -169,6 +169,13 @@ def _invitation(row: Row) -> Invitation:
     return Invitation(project, creator, status, reason)
 
 
+def _contact(row: Row) -> str:
+    email = row["email"]
+    if not isinstance(email, str):
+        raise FixtureError("invalid_input")
+    return email
+
+
 def _thread(row: Row) -> QuoteThread:
     deliverables, items = row["deliverables"], row["negotiationItems"]
     if not isinstance(deliverables, list) or not isinstance(items, list):
@@ -297,7 +304,7 @@ def load_fixtures(path: Path) -> FixtureStore:
         raw,
         "serverContacts",
         "creatorId",
-        lambda row: row["email"] if isinstance(row["email"], str) else "",
+        _contact,
         issues,
     )
     invitations = _index(

@@ -158,6 +158,27 @@ class FixtureTests(unittest.TestCase):
         for key in ("no", "number", "missing", "unknown"):
             self.assertIsNone(store.email_key(key))
 
+    def test_bad_email_type_is_logged_and_cannot_enter_the_plan(self) -> None:
+        self.data["projects"] = [
+            {"projectId": "p", "expiresAt": "2027-01-01T00:00:00Z"}
+        ]
+        self.data["creators"] = [{"creatorId": "c", "hasContact": True}]
+        self.data["serverContacts"] = [{"creatorId": "c", "email": 12345}]
+        self.data["scenarios"] = [
+            {
+                "scenarioId": "s",
+                "tool": "plan_invite_batch",
+                "params": {"projectId": "p", "creatorIds": ["c"]},
+            }
+        ]
+        result = bridge.run_workflow(self.load())
+        self.assertEqual(
+            result.errors,
+            [{"object_id": "serverContacts:1", "reason": "invalid_input"}],
+        )
+        self.assertEqual(result.outputs[-1]["blockers"], ["no_email"])
+        self.assertNotIn("12345", repr(result))
+
     def test_invalid_or_ambiguous_contacts_cannot_supply_a_recipient(self) -> None:
         self.data["creators"] = [
             {"creatorId": key, "name": key, "hasContact": True}
@@ -1635,6 +1656,7 @@ class WorkflowTests(unittest.TestCase):
         )
         result = bridge.run_scenario("large", s, self.store, Mock(return_value=plan))
         self.assertEqual(len(result.outputs), 203)
+        self.assertEqual(result.errors, [])
         for row in result.outputs:
             self.assertEqual(row["category"], "需补信息")
             self.assertIn("email_limit", row["blockers"])
