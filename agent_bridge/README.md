@@ -55,17 +55,40 @@ cmp errors.log agent_bridge/errors.log
 {"object_id": "busy", "reason": "http_429", "retry_after": 15}
 ```
 
-已有邀请 `i5` 的投递预算耗尽属于业务记录，保留 `failed` 和 `drain_budget_exceeded`，需由服务端下轮重试。请勿再建邀请。`queued` 只证明入队，`sent` 也不能证明送达。
+「可推进」表示有明确下一步。已有邀请 `i5` 的投递预算耗尽属于业务记录，保留 `failed` 和 `drain_budget_exceeded`，需由服务端下轮重试。请勿再建邀请。`queued` 只证明入队，`sent` 也不能证明送达。
 
 ## 输入与替换边界
 
 - 文件内的 `metadata.referenceTime` 必须带时区。七个数组分别为 `creators`、`serverContacts`、`projects`、`negotiationThreads`、`invitationResults`、`scenarios`、`mockResponses`，可为空。关联字段和示例见 [fixtures.json](fixtures/fixtures.json)。
-- 样例模拟已按单一品牌隔离的免费缓存。邮箱只供模拟服务端内部解析。模型不能传收件人、授权、余额或写入指令。超 1000 行不生成计划，超过 200 个不同有效邮箱时保留分析、暂停整批。
+- 样例模拟已按单一品牌隔离的免费缓存。邮箱只供模拟服务端内部解析。模型不能传收件人、授权、余额或写入指令。计划只检查名单，发信前由平台复核正文，空内容不发送。
+- 名单超过 1000 行直接拒绝，日志记 `row_limit`，不扫描尾行。201 个不同有效邮箱属于业务超限，报告标 `email_limit` 并保留逐行分析，整批暂停，超限本身不记异常。邮箱值为非字符串时，日志按联系方式行号记 `invalid_input`，无其他阻断时计划行按 `no_email` 跳过。
 - `run_workflow` 可注入 `call_tool(tool_name, params)`。默认使用 `LocalTools.call_tool`，由场景的 `mockResponseId` 绑定可选故障。未来 HTTPS 适配器须在受信环境鉴权、校验归属及返回数据，并转换为相同的结果类型。离线样例只说明重试责任，不实际等待。
 - 输入文件不接受 `NaN` 或正负 `Infinity` 等非标准 JSON 数值。工具响应内的解析错误只影响当前场景。401、403、429 优先按状态处理，忽略不可信的错误正文和无效退避值。
 - 模拟服务端只接收常见的单个 ASCII 邮箱，去首尾空白后总长最多 254，本地部分最多 64，域名每段最多 63。拒绝空点段、多地址、引号和国际化地址。仅域名转小写，保留加号。格式通过不保证可投递。
 - 受信的授权标志须为布尔值。替换适配器返回的候选应包含平台、标识、联系方式标志与核对筛选所需的公开字段。重复标识、筛选或排序矛盾会使该场景转人工。历史原因不明时保留可核实的状态，重试状态尚未核实的失败记录会阻止相关重邀，不占用名额。
-- 普通标识保留原值。特殊、过长或疑似凭据的标识在展示时改用序号或行号。定位符只在相同输入顺序下稳定。测试数据请使用虚构标识，不要放入任何真实凭据。
+- 离线样例将含 `@` 的达人名称视为潜在邮箱并隔离，真实社媒账号需另设字段。普通标识保留原值。特殊、过长或疑似凭据的标识在展示时改用序号或行号。定位符只在相同输入顺序下稳定。测试数据请使用虚构标识，不要放入任何真实凭据。
+
+## 替换工具调用
+
+在仓库根目录用 Python 3.12 运行以下示例。这里只验证一个免费查询，使用本地工具演示两参数注入。接入 HTTPS 时替换函数体，地址、超时和认证由可信端配置，不能让模型传入。
+
+```python
+from pathlib import Path
+from agent_bridge import agent_bridge as bridge
+
+store = bridge.load_fixtures(Path("agent_bridge/fixtures/fixtures.json"))
+local = bridge.LocalTools(store)
+
+
+def call_tool(tool_name, params):
+    return local.call_tool(tool_name, params)
+
+
+result = bridge.run_scenario(
+    "default", store.scenarios["default"], store, call_tool=call_tool
+)
+print(result.outputs[0]["conclusion"])
+```
 
 ## 默认样例实测
 
@@ -81,4 +104,4 @@ Python 3.12.13 下，普通运行和 `-I -S` 隔离运行均返回 0。终端输
 
 12 个工具场景中，`china` 命中 8 位达人，`spring-list` 的 9 行计划有 3 个不同有效邮箱。5 条异常分别为缺字段、429、401、403 和 JSON 解析失败。后续 `quote-ready` 仍生成待确认草稿。
 
-以上为开发环境实际运行结果。自动化复验通过 124 项单测，两个独立目录和两处默认副本的报告、日志分别逐字节相同。数据均为虚构，未验证生产接口、真实投递或计费。提交人本人独立运行及核对范围待交付前确认。
+以上为开发环境实际运行结果。自动化复验通过 129 项单测，两个独立目录和两处默认副本的报告、日志分别逐字节相同。数据均为虚构，未验证生产接口、真实投递或计费。提交人本人独立运行及核对范围待交付前确认。

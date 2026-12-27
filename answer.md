@@ -40,8 +40,8 @@
 | 需人确认 | 单封和批量外发均让用户核对项目、对象和正文。平台复核有效邮箱、过期状态与历史邀请，先落库再入队，不发空邮件。 | 业务背景，二.2 合作邀请 |
 | 需人确认 | 还价、接受、拒绝、报价确认都可能改变商务承诺。平台解析品牌身份、检查归属和编辑开关，对议价写入校验 `threadVersion`、`idempotencyKey`。报价确认后才有订单。 | 二.3 议价写入与订单 |
 | 需人确认 | 登记视频、改成本或标签、隐藏条目、刷新、加标签都要核验归属。即使按钮叫「刷新」也按写操作处理。 | 二.4 追踪 |
-| 绝对禁碰 | 不采信请求体邮箱，不向任意收件人发信，不绕过批量限制或重复创建已排队、已发送的邀请。 | 二.2 收件人与发送约束 |
-| 绝对禁碰 | 不改积分余额、配额或计费规则，不支付，不保存数据库凭据、服务端密钥或会话凭据。 | 业务背景，二.1 服务端账本，第四题凭据边界 |
+| 绝对禁碰 | 不采信请求体邮箱，不向任意收件人发信，不绕过批量限制或重复创建已排队、已发送或正等待服务端重试的邀请。 | 二.2 收件人与发送约束 |
+| 绝对禁碰 | 不改积分余额、配额或计费规则，不支付，不保存数据库凭据、服务端密钥或会话凭据。 | 业务背景、二.1 服务端账本及仓库安全要求 |
 | 绝对禁碰 | 不冒用品牌身份，不绕过关闭的编辑开关、版本、幂等或事件审计。服务端按 `eventId` 去重，`current >= incoming` 时忽略旧事件，记录 `applied=false` 并审计。 | 二.3 事件与审计 |
 
 ### 4. 给工程同事的同步消息（示例）
@@ -56,7 +56,7 @@
 
 #### `screen_creators` · 只读筛选
 
-条件来自用户，平台字典决定可用编码，达人属性和 `hasContact` 由服务端提供。允许 `{}`，调用层显式补默认值。只有 `mode=keyword` 才接收且必须提供 `aiQuery`。
+条件来自用户，平台字典决定可用编码，达人属性和 `hasContact` 由服务端提供。允许 `{}`，调用层显式补默认值。只有 `mode=keyword` 才接收且必须提供 `aiQuery`。禁止传入 `hasContact`、`creditBalance` 或 `sessionToken`。
 
 ```json
 {
@@ -116,7 +116,7 @@
 }
 ```
 
-1. 参数非法或超 1000 行，调用前拒绝，超限归「需补信息」并请用户拆分。合法 ID 查不到对应达人时仅该行失败。数组允许重复，保留行号以解释每一次选择。
+1. 参数非法时调用前拒绝。名单超过 1000 行时直接报 `row_limit`，归「需补信息」并请用户拆分，不遍历名单检查尾行。合法 ID 查不到对应达人时仅该行失败。数组允许重复，保留行号以解释每一次选择。
 2. 先核对邀请历史。记录冲突或失败原因不明时，不能据此断言已邀请或允许重邀。能定位项目和达人时仅暂停对应行，只知道达人时跨项目暂停该达人，只知道项目时暂停整个项目，两者都不明时暂停全部邀请计划。提示核实历史，独立筛选仍可继续。
 3. 服务端按原顺序逐行返回行号、达人 ID、计划状态和原因。模拟判定顺序为达人不存在或该行历史待核实 `failed` → 项目过期 `skipped/project_expired` → 同请求重复 ID `duplicate/duplicate_in_request` → 同达人同项目已有邀请 `duplicate/already_invited` → `skipped/no_email` → `duplicate/duplicate_email` → `eligible`。模拟服务端只接受常见的单个 ASCII 邮箱，去首尾空白、域名转小写，保留本地部分的大小写、点及加号。同邮箱只保留首个合格者。
 4. 已有邀请包括已入队、已发送，以及本轮 `failed/drain_budget_exceeded`、正等待服务端重试的记录。最后一种仍是本轮失败，计划排重只为避免二次触达。
@@ -323,32 +323,37 @@
 
 ## 第四题　接入与值班交接
 
-### 运行入口与接入设计
+[本地运行](agent_bridge/README.md)用 Python 3.12 读虚构 UTF-8 JSON。`--fixtures` 须配 `--output-dir`，默认生成两套[报告](report.md)和[日志](errors.log)。每场景最多调用一次。以下为接入设计，尚未部署。
 
-[本地运行](agent_bridge/README.md)用 Python 3.12 读取虚构的 UTF-8 JSON。`--fixtures` 须配 `--output-dir`，无参数生成两套相同的[五类报告](report.md)和[逐行错误日志](errors.log)。离线每个场景最多调用一次。以下是拟接入方案，尚未部署。
+两端共用第二题三工具，传 `tool_name` 和 `params`，按对象返回脱敏 `agent_output`。平台鉴权、核归属，网关过滤敏感头和错误正文。会话凭据与服务端密钥留在可信端，进入 Agent 日志可能被重放、冒用。字段示意如下。
 
-两端共用受控服务，网关先过滤上游正文与敏感响应头。配置固定服务地址、超时和工具白名单。请求传 `tool_name` 和第二题的 `params`，成功时逐对象返回脱敏的 `agent_output`。平台鉴权并核验归属。会话凭据和服务端密钥只留在可信端，进入提示词、历史或执行日志后可能被复制、重放并冒用品牌身份。
+```text
+Claude Code  SKILL.md {name, description, allowed-tools(可选)}
+MCP          mcpServers.brand {type: http, url}
+             tools[] {name, description, inputSchema}
+n8n          HTTP Request {method: POST, url, jsonBody, options.timeout}
+             options.response.response {responseFormat: text,
+                                        fullResponse: true, neverError: true}
+             retryOnFail: false, onError: continueErrorOutput
+```
 
-- **Claude Code**　[Skill](https://code.claude.com/docs/en/skills) 的 `SKILL.md` 写 `name`、`description`、补问与核证步骤。[MCP](https://code.claude.com/docs/en/mcp) 仅注册筛选、邀请计划、议价草稿三工具，各声明 `name`、`description`、`inputSchema`。
-- **n8n**　[HTTP Request](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/) 用 POST、固定 URL、JSON 请求体、超时。响应选 Text，开启[响应头与状态码](https://github.com/n8n-io/n8n/blob/9afb6e50e2a942f10a6cd2a9fb1f402a9c0e50fd/packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts#L1109-L1127)和 Never Error，关闭 Retry On Fail。[Switch](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.switch/) 按 `statusCode` 分流，2xx 才解析并验契约。超时走[错误输出](https://docs.n8n.io/workflows/components/nodes/)，未知状态走兜底输出，连同坏响应转技术排查，只报关联号和安全原因码。
-
-### 谁来处理
+[Skill](https://code.claude.com/docs/en/skills) 引导补问和核证，[MCP](https://code.claude.com/docs/en/mcp) 客户端许可不能代替平台授权。[HTTP Request](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/) 固定地址，取[响应头与状态码](https://github.com/n8n-io/n8n/blob/9afb6e50e2a942f10a6cd2a9fb1f402a9c0e50fd/packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts#L1109-L1127)。[Switch](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.switch/) 按 `statusCode` 分流，仅对 2xx 解析正文并校验契约。超时走[错误输出](https://docs.n8n.io/workflows/components/nodes/)，与未知状态、坏响应一并转技术排查，只报关联号和安全原因码。
 
 - **调用方**　429 从 `headers` 取 `Retry-After`，至少等待指定秒数（n8n 用 [Wait](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/)）。仅在原授权有效且可安全重放时补试一次。秒数无效、条件不足或再限流转人工。401 请用户重新认证，403 停止并请管理员核权。
 - **投递服务**　每 15 秒最多认领 5 条。30 秒预算耗尽，已认领未投递行记 `failed/drain_budget_exceeded`，服务端下轮重试。调用方不重建邀请。缺证据或状态冲突交运营核实。
-- **平台授权人**　成本授权后才查付费数据或提取邮箱（二.1）。单封及批量外发（二.2）、还价、接受、拒绝、确认报价（二.3）、登记视频、改成本或标签、隐藏、刷新、加标签（二.4）等写入均由人确认，平台复核归属后执行。
+- **平台授权人**　付费查询或提取邮箱先获成本授权（二.1，保守假设）。单封及批量外发（二.2）、还价、接受、拒绝、确认报价（二.3）、登记视频、改成本或标签、隐藏、刷新、加标签（二.4）等写入均由人确认，平台复核归属后执行。
 
-### 研发自查 · 虚构样例，版本 `f890901`
+### 研发自查 · 虚构样例，版本 `f8bec6b`
 
-1. 按 README 运行 `unittest discover` 隔离单测，124 项通过。运行 CLI 得到 33 条结论、5 条异常。
+1. 按 README 运行 `unittest discover` 隔离单测，129 项通过。运行 CLI 得到 33 条结论、5 条异常。
 2. 两个新目录独立运行，用 `cmp` 比对报告和日志，再与仓库两处副本逐一比对，字节一致。
 3. 逐行解析日志，核到缺字段、429（15 秒）、401、403、非法 JSON。后续 `quote-ready` 仍有待审草稿。
 4. 查 `spring-list` 的 9 行计划，去重后 3 个有效邮箱。第 4 行缺邮箱，已跳过。
 5. 对照原记录 `i5`，报告保留本轮失败并提示服务端重试。复跑敏感标识测试，结论与错误均未回显。
 
-**自修**　研发自测在 `3cf4e34` 先跑成功再截断输入，退出码为 1，旧成功报告却仍在。沿加载路径查到异常在写文件前中断。`d2c975f` 捕获异常，输出可写时改写失败说明和脱敏日志。同一回归的 7 个子例由失败转为通过，恢复输入后结果与首次一致。
+**自修**　`3cf4e34` 成功运行后截断输入，退出 1 却留下旧成功报告。排查加载路径发现异常在写文件前中断，易误导运营。`d2c975f` 捕获异常，目录可写时刷新失败报告和脱敏日志。7 个子例由失败转为通过，恢复输入后结果一致。
 
-**上线演练 · 给负责人**　10:05 大量预算耗尽记录显示「永久失败」，初判状态映射有误。请暂停相关提示并通知运营勿补发。我会核对投递队列，回滚错误映射，抽查下一轮重试，10:30 回报影响范围和复验结果。
+**上线演练 · 给负责人**　10:05 大量记录误报「永久失败」，初判状态映射有误。本轮投递预算耗尽，待服务端下轮重试，不能认定已送达。请暂停提示并通知运营勿补发。我会查队列、回滚错误映射、复核重试，10:30 回报影响和结果。
 
 ## 加分题　让运营开会前拿到一份能审核的邀请计划
 
@@ -377,5 +382,5 @@
 
 ### 哪些情况要停
 
-- **误信结论。** 每行能回查原记录，缺证据就标待核。只有用时缩短、误报率不升且未增加超时任务才考虑推广。误报增加就暂停扩围，回访并重放错例。
+- **误信结论。** 每行能回查原记录，缺证据就标待核。试点前暂定推广门槛，尚无实测结果。相比后台，中位用时至少缩短 25%，整体误报率和未完成任务数均不增加，误报已发送、建议重复触达等严重错误为零。任一不达标就暂停扩围，回访并重放错例。
 - **越权触达。** 只出计划，发前由授权人在平台核对对象和正文。试点遇到绕过确认的行为，立即停用该入口并排查权限。
