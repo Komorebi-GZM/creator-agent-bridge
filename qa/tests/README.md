@@ -17,6 +17,7 @@
    - [verify_qa1_contracts.py](./verify_qa1_contracts.py)：QA-1 独立核验脚本（Python 3.12 + `jsonschema 4.26.0`），从解压快照的 `answer.md` 中直接提取 4 份 Draft 2020-12 Schema 与边界用例，执行 66 组独立正反例对抗验证及第 1 题结构/字数检查。
    - [verify_qa2_adversarial.py](./verify_qa2_adversarial.py)：QA-2 独立黑盒对抗测试脚本，在隔离 `git archive` / ZIP 快照上执行 `-I -S` 确定性复跑、33 条输出跨 Schema 交叉验证、策略绕过变体探测、200/1000 数量边界压测、上游凭据注入脱敏与 CLI 异常路径攻防。
    - [verify_qa3_full_exam.py](./verify_qa3_full_exam.py)：QA-3 整卷与跨产物一致性核验脚本，检查相对链接、第 4 题与加分题必答要素及一页纸密度、独立复跑全部 5 项自查与截断输入恢复流程，以及跨文件口径一致性。
+   - [verify_qa4_regression.py](./verify_qa4_regression.py)：QA-4 回归与红队验证脚本，逐项复测 QA-1/2/3 全部 14 项反馈（`ISS-001`–`ISS-003`、`ISS-005`–`ISS-015`）及 M7 六项工程加固（`M7-01`–`M7-06`）。
 
 ## 使用方式（Python 3.12）
 
