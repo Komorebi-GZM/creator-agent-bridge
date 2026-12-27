@@ -310,3 +310,32 @@
 3. **不确定就升级。** 证据缺失或冲突时说明已知和未知，列出需要补充的最少信息，停止有副作用的后续动作，交相应人员核对。越权请求直接拒绝。
 
 **真实数据自查方法**　经授权在平台选一条脱敏邀请记录，固定记录 ID 与观察时间，独立查看原始状态、原因和送达回执，再核对 Agent 的对象、证据、结论及下一步。若原记录只有 `queued` 而输出称送达，判定失败，保留脱敏差异并回归验证。本卷仅演示虚构数据，未访问生产记录。
+
+## 第四题　接入与值班交接
+
+### 运行入口与接入设计
+
+[本地运行](agent_bridge/README.md)用 Python 3.12 读取虚构的 UTF-8 JSON。`--fixtures` 须配 `--output-dir`，无参数生成两套相同的[五类报告](report.md)和[逐行错误日志](errors.log)。离线每个场景最多调用一次。以下是拟接入方案，尚未部署。
+
+两端共用受控服务，网关先过滤上游正文与敏感响应头。配置固定服务地址、超时和工具白名单。请求传 `tool_name` 和第二题的 `params`，成功时逐对象返回脱敏的 `agent_output`。平台鉴权并核验归属。会话凭据和服务端密钥只留在可信端，进入提示词、历史或执行日志后可能被复制、重放并冒用品牌身份。
+
+- **Claude Code**　[Skill](https://code.claude.com/docs/en/skills) 的 `SKILL.md` 写 `name`、`description`、补问与核证步骤。[MCP](https://code.claude.com/docs/en/mcp) 仅注册筛选、邀请计划、议价草稿三工具，各声明 `name`、`description`、`inputSchema`。
+- **n8n**　[HTTP Request](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/) 用 POST、固定 URL、JSON 请求体、超时。响应选 Text，开启[响应头与状态码](https://github.com/n8n-io/n8n/blob/9afb6e50e2a942f10a6cd2a9fb1f402a9c0e50fd/packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts#L1109-L1127)和 Never Error，关闭 Retry On Fail。[Switch](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.switch/) 按 `statusCode` 分流，2xx 才解析并验契约。超时走[错误输出](https://docs.n8n.io/workflows/components/nodes/)，未知状态走兜底输出，连同坏响应转技术排查，只报关联号和安全原因码。
+
+### 谁来处理
+
+- **调用方**　429 从 `headers` 取 `Retry-After`，至少等待指定秒数（n8n 用 [Wait](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/)）。仅在原授权有效且可安全重放时补试一次。秒数无效、条件不足或再限流转人工。401 请用户重新认证，403 停止并请管理员核权。
+- **投递服务**　每 15 秒最多认领 5 条。30 秒预算耗尽，已认领未投递行记 `failed/drain_budget_exceeded`，服务端下轮重试。调用方不重建邀请。缺证据或状态冲突交运营核实。
+- **平台授权人**　成本授权后才查付费数据或提取邮箱（二.1）。单封及批量外发（二.2）、还价、接受、拒绝、确认报价（二.3）、登记视频、改成本或标签、隐藏、刷新、加标签（二.4）等写入均由人确认，平台复核归属后执行。
+
+### 研发自查 · 虚构样例，版本 `9100fbc`
+
+1. 按 README 运行 `unittest discover` 隔离单测，113 项通过。运行 CLI 得到 33 条结论、5 条异常。
+2. 两个新目录独立运行，用 `cmp` 比对报告和日志，再与仓库两处副本逐一比对，字节一致。
+3. 逐行解析日志，核到缺字段、429（15 秒）、401、403、非法 JSON。后续 `quote-ready` 仍有待审草稿。
+4. 查 `spring-list` 的 9 行计划，去重后 3 个有效邮箱。第 4 行缺邮箱，已跳过。
+5. 对照原记录 `i5`，报告保留本轮失败并提示服务端重试。复跑敏感标识测试，结论与错误均未回显。
+
+**自修**　研发自测在 `3cf4e34` 先跑成功再截断输入，退出码为 1，旧成功报告却仍在。沿加载路径查到异常在写文件前中断。`d2c975f` 捕获异常，输出可写时改写失败说明和脱敏日志。同一回归的 7 个子例由失败转为通过，恢复输入后结果与首次一致。
+
+**上线演练 · 给负责人**　10:05 大量预算耗尽记录显示「永久失败」，初判状态映射有误。请暂停相关提示并通知运营勿补发。我会核对投递队列，回滚错误映射，抽查下一轮重试，10:30 回报影响范围和复验结果。
