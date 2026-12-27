@@ -1874,6 +1874,94 @@ class WorkflowTests(unittest.TestCase):
                 self.assertNotIn("感谢报价", repr(r))
                 self.assertEqual(r.outputs[0]["confidence"], 0)
 
+    def test_adapter_guard_rejects_unbounded_counts_even_if_thread_matches(
+        self,
+    ) -> None:
+        for n in (10000, 10001):
+            self.store.threads["t1"] = bridge.QuoteThread([None] * n, [None] * n)
+            result = bridge.run_scenario(
+                "quote",
+                self.store.scenarios["quote-ready"],
+                self.store,
+                Mock(return_value=bridge.Alignment(n, n)),
+            )
+            with self.subTest(size=n):
+                self.assertEqual(
+                    result.outputs[0]["confidence"], 1 if n == 10000 else 0
+                )
+        huge = 10**5000
+        result = bridge.run_scenario(
+            "huge",
+            self.store.scenarios["quote-ready"],
+            self.store,
+            Mock(return_value=bridge.Alignment(huge, huge)),
+        )
+        self.assertEqual(result.outputs[0]["blockers"], ["unknown"])
+
+    def test_adapter_guard_limits_retry_delay_without_losing_rate_limit(self) -> None:
+        for index, seconds in enumerate((86400, 86401, 10**5000)):
+            with self.subTest(index=index):
+                adapter = Mock(return_value=bridge.MockResponse(429, seconds, None))
+                r = bridge.run_scenario(
+                    "busy", self.store.scenarios["default"], self.store, adapter
+                )
+                self.assertEqual(r.outputs[0]["category"], "成本受限")
+                if index == 0:
+                    self.assertEqual(r.errors[0]["retry_after"], 86400)
+                else:
+                    self.assertNotIn("retry_after", r.errors[0])
+                    self.assertEqual(len(r.outputs[0]["evidence"]), 1)
+                    self.assertIn("转人工", r.outputs[0]["recommended_next_action"])
+
+    def test_adapter_guard_isolates_exception_during_validation_and_continues(
+        self,
+    ) -> None:
+        class BrokenRows(list[bridge.Row]):
+            def __len__(self) -> int:
+                raise ValueError("private_marker")
+
+        quote = self.store.scenarios["quote-ready"]
+        screen = self.store.scenarios["default"]
+        self.store.scenarios.clear()
+        self.store.scenarios.update(bad=screen, ok=quote)
+        result = bridge.run_workflow(
+            self.store, Mock(side_effect=[BrokenRows(), bridge.Alignment(2, 2)])
+        )
+        rows = {row["object_id"]: row for row in result.outputs}
+        self.assertEqual(rows["bad"]["blockers"], ["unknown"])
+        self.assertEqual(rows["bad"]["confidence"], 0)
+        self.assertIn("感谢报价", rows["ok"]["conclusion"])
+        self.assertNotIn("private_marker", repr(result))
+
+    def test_adapter_guard_handles_unprintable_rule_error(self) -> None:
+        adapter = Mock(side_effect=bridge.RuleError(10**5000))  # type: ignore[arg-type]
+        result = bridge.run_scenario(
+            "s", self.store.scenarios["default"], self.store, adapter
+        )
+        self.assertEqual(result.errors, [{"object_id": "s", "reason": "unknown"}])
+
+    def test_candidate_preview_limits_ids_but_keeps_the_full_count(self) -> None:
+        self.store.creators.clear()
+        for n in range(21):
+            key = f"creator{n:03}"
+            self.store.creators[key] = {
+                "creatorId": key,
+                "hasContact": True,
+                "platform": "TikTok",
+                "avgViews": n,
+            }
+        result = bridge.run_scenario("s", self.store.scenarios["default"], self.store)
+        row = result.outputs[0]
+        self.assertEqual(row["evidence"][0]["value"], 21)
+        self.assertIn("前 20", row["conclusion"])
+        self.assertIn("creator020", row["conclusion"])
+        self.assertIn("creator001", row["conclusion"])
+        self.assertNotIn("creator000", row["conclusion"])
+        del self.store.creators["creator000"]
+        exact = bridge.run_scenario("s", self.store.scenarios["default"], self.store)
+        self.assertNotIn("仅展示", exact.outputs[0]["conclusion"])
+        self.assertIn("creator001", exact.outputs[0]["conclusion"])
+
     def test_http_and_json_faults_have_distinct_safe_actions(self) -> None:
         for name, code, category, action in (
             ("busy", "http_429", "成本受限", "15 秒"),

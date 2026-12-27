@@ -195,14 +195,25 @@ def _thread(row: Row) -> QuoteThread:
     return QuoteThread(deliverables, items)
 
 
+_MAX_RETRY_SECONDS = 86_400
+_MAX_THREAD_COUNT = 10_000
+_MAX_CANDIDATE_IDS = 20
+
+
+def _retry_delay(value: object) -> int | None:
+    if type(value) is int and 0 <= value <= _MAX_RETRY_SECONDS:
+        return value
+    return None
+
+
 def _response(row: Row) -> MockResponse:
     status, retry, body = row["status"], row.get("retryAfter"), row.get("rawBody")
     if type(status) is not int or not 100 <= status <= 599:
         raise FixtureError("invalid_input")
     if status in (401, 403, 429):
-        delay = retry if status == 429 and type(retry) is int and retry >= 0 else None
+        delay = _retry_delay(retry) if status == 429 else None
         return MockResponse(status, delay, None)
-    if retry is not None and (type(retry) is not int or retry < 0):
+    if retry is not None and _retry_delay(retry) is None:
         raise FixtureError("invalid_input")
     if body is not None and not isinstance(body, str):
         raise FixtureError("invalid_input")
@@ -1034,7 +1045,8 @@ def dispatch(
             raise RuleError("unknown")
         if status in (401, 403, 429):
             raise RuleError(
-                f"http_{status}", result.retry_after if status == 429 else None
+                f"http_{status}",
+                _retry_delay(result.retry_after) if status == 429 else None,
             )
         if 200 <= status < 300 and isinstance(result.raw_body, str):
             try:
@@ -1111,7 +1123,11 @@ _FAILURES = {
 
 
 def _failure(key: str, scenario: Scenario, error: RuleError) -> WorkflowResult:
-    code = str(error)
+    code = (
+        error.args[0]
+        if len(error.args) == 1 and type(error.args[0]) is str
+        else "unknown"
+    )
     facts: list[Row] = []
     if code == "forbidden":
         blocks = _policy_blocks(scenario.tool, scenario.params) or ["write_forbidden"]
@@ -1136,8 +1152,8 @@ def _failure(key: str, scenario: Scenario, error: RuleError) -> WorkflowResult:
         # A denied platform preflight represents a simulated 403.
         status = 403 if code == "access_denied" else int(code[-3:])
         facts.append(_fact("tool", key, "http_status", status))
-        retry = error.retry_after
-        if status == 429 and type(retry) is int and retry >= 0:
+        retry = _retry_delay(error.retry_after)
+        if status == 429 and retry is not None:
             issue["retry_after"] = retry
             facts.append(_fact("tool", key, "retry_after", retry))
             action = (
@@ -1173,9 +1189,12 @@ def _screen_output(
     ) or keys != [r["creatorId"] for r in filter_creators(trusted, criteria)]:
         raise RuleError("unknown")
     ids = [
-        _display_id(value, f"candidate:{rank}") for rank, value in enumerate(keys, 1)
+        _display_id(value, f"candidate:{rank}")
+        for rank, value in enumerate(keys[:_MAX_CANDIDATE_IDS], 1)
     ]
-    conclusion = f"匹配 {len(ids)} 位可联系达人。"
+    conclusion = f"匹配 {len(keys)} 位可联系达人。"
+    if len(keys) > _MAX_CANDIDATE_IDS:
+        conclusion += f"仅展示前 {_MAX_CANDIDATE_IDS} 位。"
     if ids:
         conclusion += "按播放量排序的候选标识为 " + "、".join(ids) + "。"
     return _output(
@@ -1185,14 +1204,17 @@ def _screen_output(
         "请核对候选与筛选条件，联系方式不保证包含有效邮箱。"
         if ids
         else "请核对筛选范围，不自动放宽条件。",
-        [_fact("screening", key, "matches", len(ids))],
+        [_fact("screening", key, "matches", len(keys))],
     )
 
 
 def _draft_output(key: str, thread_id: str, counts: Alignment) -> Row:
     thread_id = _display_id(thread_id, f"{key}:thread")
     items, deliveries = counts.item_count, counts.deliverable_count
-    if any(type(n) is not int or n < 0 for n in (items, deliveries)):
+    if any(
+        type(n) is not int or not 0 <= n <= _MAX_THREAD_COUNT
+        for n in (items, deliveries)
+    ):
         raise RuleError("unknown")
     facts = [
         _fact("thread", thread_id, "deliverables", deliveries),
@@ -1366,6 +1388,8 @@ def run_scenario(
             return WorkflowResult([_draft_output(key, thread_id, result)])
     except RuleError as error:
         return _failure(key, scenario, error)
+    except Exception:  # noqa: BLE001 - malformed adapter values can fail during validation
+        return _failure(key, scenario, RuleError("unknown"))
     return _failure(key, scenario, RuleError("unknown"))
 
 
