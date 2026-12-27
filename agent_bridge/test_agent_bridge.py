@@ -2003,6 +2003,57 @@ class WorkflowTests(unittest.TestCase):
             result.errors,
         )
 
+    def test_credential_id_variants_are_hidden_without_changing_lookups(self) -> None:
+        keys = [
+            "token123456",
+            "secret123",
+            "password123",
+            "session12345",
+            "apiKey123",
+            "myToken",
+            "userSecret",
+            "github_" + "pat_" + "X" * 18,
+            "eyJ" + "demo.eyJsample.signature",
+            "userAccessToken123",
+        ]
+        self.store.scenarios.clear()
+        for key in keys:
+            self.store.creators[key] = {**self.store.creators["c01"], "creatorId": key}
+            self.store._contacts[key] = self.store._contacts["c01"]
+            self.store.scenarios[key] = bridge.Scenario(
+                "screen_creators", {"city": "unsupported"}, None
+            )
+        self.store.scenarios["plan"] = bridge.Scenario(
+            "plan_invite_batch", {"projectId": "spring", "creatorIds": keys}, None
+        )
+        result = bridge.run_workflow(self.store)
+        self.assertEqual(result, bridge.run_workflow(self.store))
+        for n, key in enumerate(keys, 1):
+            with self.subTest(n=n):
+                self.assertFalse(key in repr(result))
+                self.assertNotIn(key, bridge.render_report(result))
+                self.assertNotIn(key, bridge.render_errors(result))
+                self.assertIn(
+                    {"object_id": f"scenario:{n}", "reason": "invalid_input"},
+                    result.errors,
+                )
+                row = next(
+                    r for r in result.outputs if r["object_id"] == f"plan:row:{n}"
+                )
+                self.assertEqual(
+                    row["blockers"],
+                    ["human_confirmation"] if n == 1 else ["duplicate_email"],
+                )
+
+    def test_ordinary_words_with_sensitive_prefixes_remain_readable(self) -> None:
+        for key in ["tokenizer", "secretary", "sessional", "myStudio", "抖音-001"]:
+            self.assertEqual(
+                bridge.explain_invitation(key, self.store.invitations["i1"])[
+                    "object_id"
+                ],
+                key,
+            )
+
     def test_cloud_and_chat_identifiers_use_locators_across_outputs(self) -> None:
         cloud = "AKIA" + "Q" * 16
         chat = "xoxb" + "-1234567890-private_marker"

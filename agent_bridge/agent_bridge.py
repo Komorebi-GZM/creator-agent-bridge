@@ -644,10 +644,17 @@ def _display_id(value: str, fallback: str) -> str:
     if not re.fullmatch(r"[\w.-]{1,64}", value):
         return fallback
     if re.search(
-        r"(?:^|[_.-])(?:session(?:id)?|token|secret|password|bearer|cookie|"
-        r"api[-_]?key|access[-_]?token|authorization|sk|gh[pousr]|"
-        r"(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs])(?:[_.-]|$)",
+        r"(?:^|[_.-])(?:github_pat_|eyJ[\w-]+\.[\w-]+\.[\w-]+|"
+        r"(?:(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]|gh[pousr]|sk)(?:[_.-]|$))",
         value,
+        re.IGNORECASE,
+    ):
+        return fallback
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", value)
+    if re.search(
+        r"(?:^|[_.-])(?:session(?:id)?|token|secret|password|bearer|cookie|"
+        r"api[-_]?key|access[-_]?token|authorization)(?:[_.-]|\d|$)",
+        words,
         re.IGNORECASE,
     ):
         return fallback
