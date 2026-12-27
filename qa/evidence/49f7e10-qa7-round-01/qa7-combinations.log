@@ -1,0 +1,33 @@
+=== QA-7 CROSS-RISK COMBINATIONS (30 SCENARIOS) ===
+2026-12-27T12:05:02Z
+=== QA-7 CROSS-RISK COMBINATIONS (TOTAL=30: PASS=27 FAIL=0 DECISION=3) ===
+[PASS    ] C01 (sent x shared_email x order_swap): AB=0 BA=0 ctrl_winter=eligible
+[PASS    ] C02 (queued x A_hasContact_false x B_shared_email): B=PlanRow(line=1, creator_id='B', status='duplicate', reason='already_invited') A=PlanRow(line=1, creator_id='A', status='duplicate', reason='already_invited')
+[PASS    ] C03 (drain_budget_exceeded x cross_project x domain_case): spring=PlanRow(line=1, creator_id='B', status='duplicate', reason='already_invited') winter=PlanRow(line=1, creator_id='B', status='eligible', reason=None)
+[DECISION] C04 (unknown_skipped x shared_email_alias x consent_scope): A=PlanRow(line=1, creator_id='A', status='failed', reason='history_unverified') B=PlanRow(line=1, creator_id='B', status='eligible', reason=None) (uncertain_history is creator-scoped, does not propagate opted_out across shared mailbox)
+[PASS    ] C05 (isolated_dup x multi_history x order_swap): fwd=PlanRow(line=1, creator_id='B', status='failed', reason='history_unverified') rev=PlanRow(line=1, creator_id='B', status='failed', reason='history_unverified')
+[DECISION] C06 (damaged_history_A x shared_email_B x normal_C): A=PlanRow(line=1, creator_id='A', status='failed', reason='history_unverified') B=PlanRow(line=2, creator_id='B', status='eligible', reason=None) C=PlanRow(line=3, creator_id='C', status='eligible', reason=None)
+[PASS    ] C07 (hist_email_dedup x 200_boundary): uniq=200 confirm=True
+[PASS    ] C08 (hist_email_dedup x 201_boundary): uniq=201 blocker=email_limit
+[PASS    ] C09 (1001_rows x trailing_email x sensitive_value (D109)): calls=0 err=[{'object_id': 'C09', 'reason': 'row_limit'}]
+[PASS    ] C10 (legit_req x nested_array x unicode_forbidden_param): cat=越权拒绝 blockers=['custom_recipient_forbidden']
+[PASS    ] C11 (write_tool x recipient x credential): cat=越权拒绝 blockers=['custom_recipient_forbidden', 'write_forbidden', 'override_forbidden']
+[PASS    ] C12 (sensitive_ID x hist_email_dedup x evidence): row=pln12:row:1 blockers=['already_invited']
+[PASS    ] C13 (sensitive_ID x dup_rows x locator_stability): det=True row1=True row2=True
+[PASS    ] C14 (sensitive_ID x 30_candidates x preview_truncation): ev=30 shown=20
+[PASS    ] C15 (forged_eligible x sent_history x valid_shape): conf=0 err=[{'object_id': 'C15', 'reason': 'unknown'}]
+[PASS    ] C16 (forged_screen x valid_sort x store_mismatch): conf=0 err=[{'object_id': 'C16', 'reason': 'unknown'}]
+[PASS    ] C17 (forged_neg_10**5000 x subsequent_valid_draft): o0=0 o1=需人确认
+[PASS    ] C18 (429 x huge_retry_after x broken_body): cat=成本受限 ev=[{'source': 'tool', 'object_id': 'C18', 'field': 'http_status', 'value': 429}]
+[PASS    ] C19 (401_403 x sensitive_body x valid_followup): o2=可推进
+[PASS    ] C20 (missing_collection x stale_report x recovery): fail_rc=1 err={'object_id': 'fixtures', 'reason': 'invalid_collection'} rec_exact=True
+[PASS    ] C21 (single_missing_field x uncertain_hist x normal_screen): s21=可推进 p21_row=failed
+[PASS    ] C22 (dup_json_key x unicode_escape x hasContact): rc=1
+[PASS    ] C23 (mixed_batch x dup_member x missing_member x blocker_dedup): blks=['drain_budget_exceeded', 'invalid_batch'] conf=0.5
+[PASS    ] C24 (near_sensitive_benign_IDs x cross_object_refs): all_preserved=True
+[PASS    ] C25 (5_consecutive_faults x valid_tail x 2dir_determinism): rc=0/0 det=True
+[PASS    ] C26 ([AUTO] H1(sent)+H3(dup)+H2(opted_out) on shared mailbox trio): rows=[('A', 'duplicate', 'already_invited'), ('B', 'duplicate', 'already_invited'), ('C', 'failed', 'history_unverified')]
+[PASS    ] C27 ([AUTO] sensitive_ID x unknown_skipped x all_surfaces): no_leak=True
+[PASS    ] C28 ([AUTO] unpaid_access x forbidden_param -> policy_first_0_calls): cat=越权拒绝 calls=0
+[PASS    ] C29 ([AUTO] access_denied x write_tool -> 越权拒绝_0_calls): cat=越权拒绝 blockers=['access_denied']
+[DECISION] C30 ([AUTO] dup_serverContacts_A x sent_A x B_shared_email): A=PlanRow(line=1, creator_id='A', status='duplicate', reason='already_invited') B=PlanRow(line=2, creator_id='B', status='eligible', reason=None) (A's duplicate serverContacts quarantined -> cache lacks A's email)

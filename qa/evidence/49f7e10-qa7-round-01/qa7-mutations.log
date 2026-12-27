@@ -1,0 +1,29 @@
+=== QA-7 MUTATION TESTING (24 MUTATIONS ON ISOLATED COPIES OF 49f7e10) ===
+2026-12-27T12:09:54Z
+=== QA-7 INDEPENDENT MUTATION TESTING RESULTS (24 MUTATIONS, baseline_var_fails=11) ===
+  MUT-01 (dev-baseline) | dev=KILLED  | qa=SURV    | [KILLED_BY_DEV] Mailbox total length >254 -> >255
+  MUT-02 (dev-baseline) | dev=KILLED  | qa=SURV    | [KILLED_BY_DEV] Remove 'cc' from forbidden recipient names
+  MUT-03 (dev-baseline) | dev=KILLED  | qa=SURV    | [KILLED_BY_DEV] Degrade aiQuery casefold() -> lower()
+  MUT-04 (dev-baseline) | dev=KILLED  | qa=SURV    | [KILLED_BY_DEV] Remove blocker deduplication in _output
+  MUT-05 (QA-H1       ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Remove historical blocked_emails check in plan_invite_batch
+  MUT-06 (QA-H1       ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Use store.email_key(cid) instead of _mailbox_key in blocked_emails (breaks hasContact=false history)
+  MUT-07 (QA-H2       ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Drop InvitationStatus.SKIPPED from uncertain_history
+  MUT-08 (QA-H3       ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Only quarantine DUPLICATE when reason is None (re-opens H3 isolated duplicate_email)
+  MUT-09 (QA-Scope    ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Drop project_id filter in blocked_creators (breaks cross-project isolation)
+  MUT-10 (QA-Policy   ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Walk only dicts in _policy_blocks (skip nested lists/arrays)
+  MUT-11 (QA-Policy   ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Drop NFKC normalization in _policy_name
+  MUT-12 (QA-Adapter  ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Skip store cross-check for injected plan_invite_batch adapter
+  MUT-13 (QA-Adapter  ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Skip store count cross-check for draft_negotiation adapter
+  MUT-14 (QA-Limit    ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Relax unique_emails cap > 200 -> > 201
+  MUT-15 (QA-Limit    ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Relax 1000-row cap > 1000 -> > 1001 in _prepare
+  MUT-16 (QA-Limit    ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Relax _MAX_RETRY_SECONDS 86_400 -> 86_401
+  MUT-17 (QA-Limit    ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Relax _MAX_THREAD_COUNT 10_000 -> 10_001
+  MUT-18 (QA-Preview  ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Remove candidate preview truncation [:_MAX_CANDIDATE_IDS]
+  MUT-19 (QA-Isolation) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Remove validation-stage Exception catch in run_scenario
+  MUT-20 (QA-H3       ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Remove confirmed_mail exemption when updating uncertain for DUPLICATE (breaks H3 shared-email proof)
+  MUT-21 (QA-Policy   ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Drop Cf (zero-width) stripping in _policy_name
+  MUT-22 (QA-H1       ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Lowercase mailbox local-part in _mailbox_key (violates D26 local-part case preservation)
+  MUT-23 (QA-Adapter  ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Skip trusted store field cross-check in _screen_output
+  MUT-24 (QA-Masking  ) | dev=KILLED  | qa=KILLED  | [KILLED_BY_DEV] Drop embedded sensitive-word check in _display_id
+
+SUMMARY: TOTAL=24 KILLED_BY_DEV=24 KILLED_BY_QA_ONLY=0 SURVIVED=0 INVALID=0

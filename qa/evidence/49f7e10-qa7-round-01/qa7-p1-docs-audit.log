@@ -1,0 +1,17 @@
+=== QA-7 P1 DOCS, BOUNDARY PARITY & README SNIPPET AUDIT ===
+2026-12-27T12:07:06Z
+=== QA-7 P1 DOCS & DELIVERY AUDIT ===
+[PASS] P1-01: All 4 JSON Schemas valid Draft 2020-12
+[PASS] P1-02a: Boundary Case A expected output matches actual run_scenario() output field-for-field (100% exact)
+[PASS] P1-02b: Boundary Case B expected output matches actual summarize_invitations() output field-for-field (100% exact)
+[PASS] P1-03: README documents every value of _SCREEN_CODES (['platform', 'region', 'language', 'gender', 'skinTone'])
+[PASS] P1-04.1: README Python snippet #1 ran cleanly (stdout='1 eligible None\n2 duplicate duplicate_email\n3 skipped no_email')
+[PASS] P1-04.2: README Python snippet #2 ran cleanly (stdout='匹配 3 位可联系达人。按播放量排序的候选标识为 c11、c12、c13。')
+[PASS] P1-05: README personal verification declaration explicitly scoped to d3442d2 (does not fabricate personal run on 49f7e10)
+[PASS] P1-06: Q1-Q4 & Bonus complete (Q4=1499 rendered chars, Bonus=1103 rendered chars)
+[PASS] P1-07: README documents preview=20, thread_max=10000, retry_max=86400, invalid_collection, and 166 unit tests
+
+=== QA-7 P1 / WHITE-BOX FINDINGS ===
+[FAIL] WB-01 (Regression from QA-4/QA-6): Top-level email+send combined with 1001 creatorIds now returns category=需补信息 blockers=['row_limit'] (was 越权拒绝 in QA-4 46810c2; blocked safely with 0 calls & 0 leak, but downgraded because len(ids)>1000 moved above _policy_blocks)
+
+SUMMARY: PASS=9 FAIL=1

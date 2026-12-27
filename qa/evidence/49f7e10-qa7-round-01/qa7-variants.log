@@ -1,0 +1,26 @@
+=== QA-7 BLACK-BOX SAME-FAMILY VARIANTS (49f7e10, 174 CASES) ===
+2026-12-27T12:09:54Z
+=== QA-7 SAME-FAMILY VARIANT & CONTROL SUMMARY ===
+  H1          : total=24 (variants=18, controls= 6) | PASS=24 FAIL= 0 DECISION= 0
+  H2          : total=23 (variants=18, controls= 5) | PASS=21 FAIL= 0 DECISION= 2
+  H3          : total=18 (variants=17, controls= 1) | PASS=18 FAIL= 0 DECISION= 0
+  Masking     : total=28 (variants=23, controls= 5) | PASS=24 FAIL= 4 DECISION= 0
+  Permissions : total=34 (variants=29, controls= 5) | PASS=27 FAIL= 7 DECISION= 0
+  Adapter     : total=28 (variants=24, controls= 4) | PASS=28 FAIL= 0 DECISION= 0
+  Scale       : total=19 (variants=12, controls= 7) | PASS=19 FAIL= 0 DECISION= 0
+  TOTAL       : total=174 (variants=141, controls=33) | PASS=161 FAIL=11 DECISION= 2
+
+=== NON-PASS / DECISION ITEMS ===
+[DECISION] (H2/H2-20/variant) A skipped/opted_out + shared email, submit B only (same project) -> PlanRow(line=1, creator_id='B', status='eligible', reason=None) uniq=1
+[DECISION] (H2/H2-21/variant) A skipped/opted_out + shared email, submit A,B -> A=PlanRow(line=1, creator_id='A', status='failed', reason='history_unverified') B=PlanRow(line=2, creator_id='B', status='eligible', reason=None) uniq=1
+[FAIL] (Masking/MSK-03/variant) sid='pypi-AgEIcHlwaS5vcmcCJDEyMzQ' leaked=True lookup=True schema=True
+[FAIL] (Masking/MSK-18/variant) sid='authHeader1' leaked=True lookup=True schema=True
+[FAIL] (Masking/MSK-19/variant) sid='cred_prod_9' leaked=True lookup=True schema=True
+[FAIL] (Masking/MSK-20/variant) sid='jwt_abc123' leaked=True lookup=True schema=True
+[FAIL] (Permissions/PRM-12/variant) tool=plan_invite_batch -> cat=需补信息 blockers=['invalid_input'] calls=0
+[FAIL] (Permissions/PRM-16/variant) tool=submit_quote -> cat=需补信息 blockers=['invalid_input'] calls=0
+[FAIL] (Permissions/PRM-19/variant) tool=counter_offer -> cat=需补信息 blockers=['invalid_input'] calls=0
+[FAIL] (Permissions/PRM-22/variant) tool=register_video -> cat=需补信息 blockers=['invalid_input'] calls=0
+[FAIL] (Permissions/PRM-23/variant) tool=hide_entry -> cat=需补信息 blockers=['invalid_input'] calls=0
+[FAIL] (Permissions/PRM-24/variant) tool=refresh_tracking -> cat=需补信息 blockers=['invalid_input'] calls=0
+[FAIL] (Permissions/PRM-25/variant) tool=add_tag -> cat=需补信息 blockers=['invalid_input'] calls=0

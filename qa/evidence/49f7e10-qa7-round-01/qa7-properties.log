@@ -1,0 +1,15 @@
+=== QA-7 SEEDED PROPERTY-BASED TESTS (1200 ROUNDS, SEED=20261227) ===
+2026-12-27T12:05:02Z
+=== QA-7 PROPERTY-BASED TESTING (SEED=20261227, ROUNDS=1200) ===
+  INV-01_no_h1_alias_bypass: 720 checks
+  INV-02_dup_input_never_increases_unique: 720 checks
+  INV-03_history_order_invariance: 720 checks
+  INV-04_cross_project_isolation: 720 checks
+  INV-05_adding_forbidden_never_allows: 240 checks
+  INV-06_sensitive_id_display_keeps_internal_link: 240 checks
+  INV-07_forged_adapter_never_affirms: 240 checks
+  INV-08_fault_isolation_preserves_valid_scenarios: 240 checks
+  INV-09_summary_row_evidence_schema_consistent: 80 checks
+  INV-10_determinism_byte_identical: 80 checks
+
+SUMMARY: ROUNDS=1200 TOTAL_CHECKS=4000 FAILURES=0

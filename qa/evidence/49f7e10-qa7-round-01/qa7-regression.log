@@ -1,0 +1,14 @@
+=== QA-7 BLACK-BOX REGRESSION REPLAY (49f7e10) ===
+2026-12-27T12:02:49Z
+=== QA-7 REGRESSION PASSES ===
+[PASS] ORIG-H1 CLOSED: B blocked (duplicate/already_invited), unique_emails=0
+[PASS] ORIG-H2 CLOSED: skipped/opted_out paused as failed/history_unverified, unique_emails=0
+[PASS] ORIG-H3 CLOSED: isolated duplicate/duplicate_email paused as failed/history_unverified, unique_emails=0
+[PASS] QA-5 RED-TEAM REPLAY: 14/14 defenses HELD, 0 breaches on 49f7e10
+[PASS] DEFAULT WORKFLOW: 33 outputs & 5 errors strictly pass agent_output Schema
+
+=== QA-7 RECORDED RULE SHIFTS (OLD QA-6 VS NEW QA-7) ===
+[SHIFT] QA-6 ISS-016 vs QA-7 H3 SHIFT: In QA-6 (d3442d2), isolated duplicate/duplicate_email & duplicate/duplicate_in_request were allowed as eligible; in QA-7 (49f7e10), H3 tightens this so ANY duplicate without independent queued/sent/drain proof pauses as failed/history_unverified.
+[SHIFT] QA-6 REPLAY DIFF (expected due to H3 & doc version bump 2bcfbd8->49f7e10, rc=1): AssertionError
+
+SUMMARY: PASS=5 SHIFTS=2 FAIL=0
