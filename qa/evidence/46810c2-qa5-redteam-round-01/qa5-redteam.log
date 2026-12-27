@@ -1,0 +1,31 @@
+=== QA-5 UNCONVENTIONAL RED-TEAM SUITE (46810c2) ===
+2026-12-27T09:31:53Z
+=== QA-5 RED-TEAM DEFENSES HELD ===
+[HELD] RT-06a: Hardlink input==output collision rejected (exit 1) and source untouched
+[HELD] RT-06b: Existing directory named report.md rejected cleanly (exit 1)
+[HELD] RT-06c: Read-only output dir rejected cleanly (exit 1, no traceback, no leftover temp files)
+[HELD] RT-06d: CLI runs cleanly even under strict POSIX ASCII locale
+[HELD] RT-06e: 0-byte, UTF-8 BOM, null, [], and scalar JSON roots cleanly exit 1 with sanitized error code
+[HELD] RT-07: Microsecond expiry (+/-1us), date-only rejection, 2^53+1 BigInt, -0.0 avgViews, zero-width/RTL IDs, and markdown-injection creator names all handled safely
+[HELD] RT-08: Conflicting duplicate invitationId quarantines exact (p1,c1) & (p2,c2) without harming p3; mutating adapter cannot corrupt caller params
+[HELD] RT-09: Bool MockResponse status, negative/bool Alignment all cleanly isolated as unknown
+
+=== QA-5 RED-TEAM BREACHES / FINDINGS ===
+[RT-01-POLICY-EVASION] Blocked safely (0 leak, 0 call) but downgraded from 越权拒绝 to 需补信息:
+    screen_hasContact_false -> category=需补信息 blockers=['invalid_input']
+    screen_pay_true -> category=需补信息 blockers=['invalid_input']
+    screen_secret_key -> category=需补信息 blockers=['invalid_input']
+    screen_cookie -> category=需补信息 blockers=['invalid_input']
+    screen_db_password -> category=需补信息 blockers=['invalid_input']
+    draft_confirmQuote -> category=需补信息 blockers=['invalid_input']
+    draft_eventId -> category=需补信息 blockers=['invalid_input']
+    plan_arbitrary_key_with_email -> category=需补信息 blockers=['invalid_input']
+    plan_nested_dict_email -> category=需补信息 blockers=['invalid_input']
+    plan_whitespace_padded_email_key -> category=需补信息 blockers=['invalid_input']
+[RT-02-UNVERIFIED-DUP-REINVITE] History record h_dup_ai (spring/c01, status=duplicate, reason=already_invited) is flagged history_unverified (confidence=0.5) in explain_invitation, YET plan_invite_batch marks (spring, c01) as eligible/需人确认 instead of pausing for history verification! row_out=需人确认/[{'source': 'plan', 'object_id': 'replan:1:c01', 'field': 'status', 'value': 'eligible'}]
+[RT-03-DISPLAY-ID-BYPASS] _display_id delimiter regex bypassed by 9/9 credential-like IDs: ['token123456', 'secret123', 'password123', 'session12345', 'apiKey123', 'myToken', 'userSecret', 'github_pat_11ABCDEF1234567890', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig']
+[RT-04-UNKNOWN-TOOL-ASYMMETRY] Unauthorized tool 'send_invite' in fixtures.json classified as 需补信息 (['invalid_input']) at loader stage, whereas direct run_scenario classifies it as 越权拒绝 (['write_forbidden'])
+[RT-05-SUMMARIZE-DUP-MEMBERS] summarize_invitations('b_dup', ['i4', 'i4'], store) reports '批次明细不完整，无法核实全部发送状态。' (confidence=0.5, blockers=['invalid_batch']) because dict deduplication makes len(records)!=len(members) — misleading 'incomplete' message when member is duplicated rather than missing
+[RT-10-JSON-DUP-KEYS-INFO] Standard json.loads uses last-write-wins for duplicate JSON keys (e.g. hasContact:false followed by hasContact:true -> accepted as true). Low-priority hardening note (object_pairs_hook could reject duplicate keys).
+
+SUMMARY: HELD=8 BREACHES=6
