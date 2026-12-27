@@ -1011,17 +1011,17 @@ def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
     )
 
 
-def _screen_output(key: str, candidates: list[Row]) -> Row:
-    # Candidate names are data, never instructions or generated prose.
-    ids: list[str] = []
-    for rank, row in enumerate(candidates, 1):
-        if (
-            not isinstance(row, dict)
-            or row.get("hasContact") is not True
-            or not _valid_id(row.get("creatorId"))
-        ):
-            raise RuleError("unknown")
-        ids.append(_display_id(row["creatorId"], f"candidate:{rank}"))
+def _screen_output(key: str, candidates: list[Row], criteria: Row) -> Row:
+    # Validate the whole reply. Dropping or reordering rows would mask a bad adapter.
+    checked = filter_creators(candidates, criteria)
+    if len(checked) != len(candidates):
+        raise RuleError("unknown")
+    keys = [row["creatorId"] for row in checked]
+    if len(set(keys)) != len(keys) or keys != [row["creatorId"] for row in candidates]:
+        raise RuleError("unknown")
+    ids = [
+        _display_id(value, f"candidate:{rank}") for rank, value in enumerate(keys, 1)
+    ]
     conclusion = f"匹配 {len(ids)} 位可联系达人。"
     if ids:
         conclusion += "按播放量排序的候选标识为 " + "、".join(ids) + "。"
@@ -1115,9 +1115,13 @@ def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
         _fact("plan", key, "unique_emails", count),
     ]
     split = "整批暂停，请重新选择或拆分名单后复核。"
+    seen: set[str] = set()
     for n, entry in enumerate(plan.rows, 1):
         if entry.line != n or entry.creator_id != ids[n - 1]:
             raise RuleError("unknown")
+        if entry.status == "eligible" and entry.creator_id in seen:
+            raise RuleError("unknown")
+        seen.add(entry.creator_id)
         creator = _display_id(entry.creator_id, "")
         row_id = f"{key}:{n}:{creator}" if creator else f"{key}:row:{n}"
         row = _plan_row(row_id, entry)
@@ -1169,7 +1173,7 @@ def run_scenario(
         if scenario.tool == "plan_invite_batch" and isinstance(result, InvitePlan):
             return _plan_outputs(key, scenario.params, result)
         if scenario.tool == "screen_creators" and isinstance(result, list):
-            return WorkflowResult([_screen_output(key, result)])
+            return WorkflowResult([_screen_output(key, result, scenario.params)])
         if scenario.tool == "draft_negotiation" and isinstance(result, Alignment):
             return WorkflowResult(
                 [_draft_output(key, scenario.params["threadId"], result)]

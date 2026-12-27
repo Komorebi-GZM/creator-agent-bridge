@@ -1434,6 +1434,43 @@ class WorkflowTests(unittest.TestCase):
                     self.assertEqual(row["category"], "需补信息")
                     self.assertNotIn("感谢报价", str(row))
 
+    def test_screen_rejects_inconsistent_adapter_results_instead_of_repairing(
+        self,
+    ) -> None:
+        a = {"creatorId": "a", "platform": "TikTok", "hasContact": True, "avgViews": 10}
+        b = {**a, "creatorId": "b", "avgViews": 11}
+        for params, rows in (
+            ({}, [a, a]),
+            ({}, [a, b]),
+            ({}, [{**a, "platform": "Douyin"}]),
+            ({}, [{"creatorId": "a", "hasContact": True}]),
+            ({"followerMin": 1}, [a]),
+            ({"mode": "keyword", "aiQuery": "demo"}, [a]),
+            ({"avgViewsMin": 11}, [b, a]),
+        ):
+            with self.subTest(params=params, rows=rows):
+                s = bridge.Scenario("screen_creators", params, None)
+                result = bridge.run_scenario(
+                    "s", s, self.store, Mock(return_value=rows)
+                )
+                self.assertEqual(
+                    result.errors, [{"object_id": "s", "reason": "unknown"}]
+                )
+                self.assertEqual(result.outputs[0]["confidence"], 0)
+                self.assertNotIn("匹配", result.outputs[0]["conclusion"])
+
+    def test_adapter_cannot_count_a_repeated_creator_as_eligible(self) -> None:
+        s = bridge.Scenario(
+            "plan_invite_batch", {"projectId": "p", "creatorIds": ["x", "x"]}, None
+        )
+        rows = tuple(bridge.PlanRow(i, "x", "eligible", None) for i in (1, 2))
+        result = bridge.run_scenario(
+            "s", s, self.store, Mock(return_value=bridge.InvitePlan(rows, 2))
+        )
+        self.assertEqual(result.errors, [{"object_id": "s", "reason": "unknown"}])
+        self.assertEqual(len(result.outputs), 1)
+        self.assertEqual(result.outputs[0]["evidence"], [])
+
     def test_malformed_success_is_not_an_authoritative_result(self) -> None:
         for name, value in (
             ("quote-ready", []),
@@ -1722,7 +1759,7 @@ class WorkflowTests(unittest.TestCase):
         self,
     ) -> None:
         candidates = [
-            {"creatorId": key, "hasContact": True}
+            {"creatorId": key, "hasContact": True, "platform": "TikTok"}
             for key in (
                 "token_private_marker",
                 "抖音-001",
