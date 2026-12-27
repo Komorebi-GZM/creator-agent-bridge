@@ -1,0 +1,20 @@
+=== QA-4 INDEPENDENT REGRESSION & RED-TEAM SUITE (46810c2) ===
+2026-12-27T06:37:10Z
+=== QA-4 PASSES ===
+[PASS] ISS-001 & ISS-006 VERIFIED: Case B & summarize_invitations (i1+i2, i1+i6, i5, i3+i4+i5, missing member) all accurate and schema-valid
+[PASS] ISS-002 & M7-01 & M7-05 VERIFIED: 429 retry_after evidence (0/15/bad/401/403), plan-only already_invited, unknown history reasons
+[PASS] ISS-005 VERIFIED: all 14 forbidden parameter variants (incl. original 9 + hyphenated + top-level email w/ 1001 rows) rejected as 越权拒绝 with 0 tool calls
+[PASS] M7-02 VERIFIED: Non-boolean Access flags rejected before dispatch (0 tool calls, confidence=0, schema-valid)
+[PASS] M7-03 VERIFIED: Contradictory adapter screening results & duplicate-eligible InvitePlan rejected cleanly as unknown
+[PASS] ISS-007 VERIFIED: AWS AKIA/ASIA, Slack xoxb/xoxp, sk-, ghp_ IDs masked across report, structured output, and errors.log
+[PASS] ISS-008 & M7-04 VERIFIED: NaN/Infinity/-Infinity rejected as invalid_json in both files and mockResponses; string 'NaN' preserved
+[PASS] ISS-010 & M7-06 VERIFIED: Non-string contacts logged sanitized + skipped/no_email; 8 malformed email formats excluded; plus/case normalization accurate; zero email leak
+[PASS] M7-05 (project hold) VERIFIED: Project-level history_unverified hold uses confidence=0 & empty evidence without fabricating tool/invalid_input
+[PASS] ISS-003/009/011/012/013/014/015 VERIFIED: all doc fixes synced across answer.md & README.md (Q4=1497 chars, Bonus=1103 chars)
+[PASS] All 33 default workflow outputs pass updated Draft 2020-12 agent_output Schema
+
+=== QA-4 NOTES ===
+[NOTE] ISS-005 #10 (agreed D109 caliber): 1001 rows w/ trailing '@' returns row_limit without scanning tail, 0 tool calls, 0 leakage
+[NOTE] Red-team probe: _display_id masks AKIA/ASIA/xoxb/xoxp/sk-/ghp_ cleanly, though fine-grained 'github_pat_...' was not masked: ['github_pat_11ABCDEF1234567890']
+
+SUMMARY: PASS=11 NOTES=2 DEFECTS=0

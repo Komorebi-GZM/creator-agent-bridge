@@ -1,0 +1,55 @@
+=== GIT AUDIT (creator-agent-bridge main @ 46810c2) ===
+46810c23fd5067cf50b91d5feda0736298075ac2
+46810c23fd5067cf50b91d5feda0736298075ac2
+--- Verify 46810c2 only touched docs (f8bec6b is final code/report SHA) ---
+commit 46810c23fd5067cf50b91d5feda0736298075ac2
+Author: Komorebi-GZM <487692675@qq.com>
+Date:   Sun Dec 27 14:30:56 2026 +0800
+
+    docs(integration): 补齐权限依据、接入字段与试点验收门槛
+    
+    ISS-003、ISS-009 至 ISS-015。区分业务超限与输入错误，明确投递重试归属。实跑两参数示例与 129 项测试，核对七条链接，第四题和加分题分别试排为一页。
+
+ agent_bridge/README.md | 31 +++++++++++++++++++++++++++----
+ answer.md              | 39 ++++++++++++++++++++++-----------------
+ 2 files changed, 49 insertions(+), 21 deletions(-)
+--- All 37 commits ---
+46810c2 | 2026-12-27T14:30:56+08:00 | Komorebi-GZM <487692675@qq.com> | docs(integration): 补齐权限依据、接入字段与试点验收门槛
+f8bec6b | 2026-12-27T14:28:37+08:00 | Komorebi-GZM <487692675@qq.com> | fix(history): 按批次实况区分跳过、重复及待重试记录
+7424382 | 2026-12-27T14:27:43+08:00 | Komorebi-GZM <487692675@qq.com> | fix(contracts): 限定历史邀请原因并补全限流等待证据
+a3df36c | 2026-12-27T10:03:37+08:00 | Komorebi-GZM <487692675@qq.com> | fix(fixtures): 记录邮箱类型错误并保留逐行跳过结果
+f755dd6 | 2026-12-27T10:03:08+08:00 | Komorebi-GZM <487692675@qq.com> | fix(policy): 扩展敏感标识脱敏与明确禁参识别
+8d819bd | 2026-12-27T09:56:35+08:00 | Komorebi-GZM <487692675@qq.com> | docs(workflow): 同步异常处理、邮箱边界与复测记录
+f890901 | 2026-12-27T09:55:40+08:00 | Komorebi-GZM <487692675@qq.com> | fix(invitation): 排除畸形邮箱并保护批次有效名额
+0776958 | 2026-12-27T09:55:19+08:00 | Komorebi-GZM <487692675@qq.com> | fix(history): 保留失败事实并按历史证据强度提示核查
+34b62af | 2026-12-27T09:54:55+08:00 | Komorebi-GZM <487692675@qq.com> | fix(fixtures): 将非标准数字常量归为 JSON 解析失败
+9342602 | 2026-12-27T09:54:29+08:00 | Komorebi-GZM <487692675@qq.com> | fix(tools): 拒绝矛盾的筛选结果与重复合格的邀请行
+dfbffce | 2026-12-27T09:53:58+08:00 | Komorebi-GZM <487692675@qq.com> | fix(auth): 严格校验受信授权标志并识别越权字段变体
+f63b32d | 2026-12-27T09:53:23+08:00 | Komorebi-GZM <487692675@qq.com> | fix(workflow): 保留限流和认证状态并明确退避停止条件
+f17bc13 | 2026-12-27T09:44:44+08:00 | Komorebi-GZM <487692675@qq.com> | docs(product): 规划抖音邀请准备场景与对照试点
+1318563 | 2026-12-27T09:43:43+08:00 | Komorebi-GZM <487692675@qq.com> | docs(handoff): 说明双入口接入、重试分工与真实自查
+25de30c | 2026-12-27T09:42:29+08:00 | Komorebi-GZM <487692675@qq.com> | docs(contracts): 补齐邀请历史异常与等待重试时的排重说明
+9100fbc | 2026-12-27T00:53:58+08:00 | Komorebi-GZM <487692675@qq.com> | docs(cli): 说明命令、退出码、复验步骤和样例实测范围
+7767947 | 2026-12-27T00:52:40+08:00 | Komorebi-GZM <487692675@qq.com> | chore(outputs): 收录默认样例生成的两套报告和错误日志
+d2c975f | 2026-12-27T00:51:53+08:00 | Komorebi-GZM <487692675@qq.com> | fix(cli): 输入损坏时刷新失败报告并脱敏退出
+3cf4e34 | 2026-12-27T00:50:14+08:00 | Komorebi-GZM <487692675@qq.com> | feat(cli): 按五类生成报告与逐行错误日志并隔离自定义输出
+99c4020 | 2026-12-27T00:43:50+08:00 | Komorebi-GZM <487692675@qq.com> | fix(workflow): 用稳定定位符隔离敏感标识并区分同名对象
+0bd330b | 2026-12-27T00:39:09+08:00 | Komorebi-GZM <487692675@qq.com> | fix(tools): 隔离适配器返回的畸形计划行与响应类型
+d681ccb | 2026-12-27T00:35:16+08:00 | Komorebi-GZM <487692675@qq.com> | feat(workflow): 顺序处理数据问题、工具场景和历史邀请
+481bcd5 | 2026-12-27T00:34:10+08:00 | Komorebi-GZM <487692675@qq.com> | feat(workflow): 以分行证据生成分类、草稿与脱敏错误
+1ae85b5 | 2026-12-27T00:31:34+08:00 | Komorebi-GZM <487692675@qq.com> | feat(tools): 在可替换的工具调用前校验参数和授权
+f94a27c | 2026-12-27T00:29:39+08:00 | Komorebi-GZM <487692675@qq.com> | feat(history): 按执行证据解释邀请状态与指定批次
+66004a5 | 2026-12-27T00:24:05+08:00 | Komorebi-GZM <487692675@qq.com> | feat(invitation): 暂停项目丢失或重试状态不明的达人邀请
+8ee73ef | 2026-12-27T00:16:43+08:00 | Komorebi-GZM <487692675@qq.com> | feat(invitation): 按历史记录可核实的项目范围隔离邀请计划
+3988d95 | 2026-12-27T00:11:31+08:00 | Komorebi-GZM <487692675@qq.com> | feat(invitation): 按可信项目数据逐行规划并执行两级批量限制
+5456134 | 2026-12-27T00:09:58+08:00 | Komorebi-GZM <487692675@qq.com> | feat(screening): 按受控条件筛选并稳定排列达人
+9644cc2 | 2026-12-27T00:08:13+08:00 | Komorebi-GZM <487692675@qq.com> | feat(negotiation): 区分议价数量对齐与有内容可供起草
+8181d14 | 2026-12-27T00:00:04+08:00 | Komorebi-GZM <487692675@qq.com> | test(fixtures): 用双平台样例覆盖邀请历史与四种模拟响应
+d4a1e62 | 2026-12-26T23:58:32+08:00 | Komorebi-GZM <487692675@qq.com> | feat(fixtures): 按场景绑定模拟响应并保留可核对的报价条目
+6609eb8 | 2026-12-26T23:57:15+08:00 | Komorebi-GZM <487692675@qq.com> | feat(fixtures): 分离达人公开字段与服务端邮箱并识别待重试邀请
+74f1899 | 2026-12-26T23:55:54+08:00 | Komorebi-GZM <487692675@qq.com> | feat(fixtures): 读取固定业务时钟并隔离无效项目和冲突主键
+6bd2242 | 2026-12-26T23:46:54+08:00 | Komorebi-GZM <487692675@qq.com> | docs(contracts): 定义三项受控工具和基于证据的输出契约
+a746ad0 | 2026-12-26T23:42:38+08:00 | Komorebi-GZM <487692675@qq.com> | docs(requirements): 拆解达人合作需求并明确人工确认边界
+172a314 | 2026-12-26T23:28:27+08:00 | Komorebi-GZM <487692675@qq.com> | chore(repo): 初始化答卷仓库并保留两份交付日志
+--- git diff --check 172a314..46810c2 ---
+[PASS] git diff --check clean
