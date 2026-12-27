@@ -117,8 +117,10 @@
 ```
 
 1. 参数非法或超 1000 行，调用前拒绝，超限归「需补信息」并请用户拆分。合法 ID 查不到对应达人时仅该行失败。数组允许重复，保留行号以解释每一次选择。
-2. 服务端逐行返回行号、达人 ID、计划状态和原因。模拟判定顺序为行数据错误 `failed` → 项目过期 `skipped/project_expired` → 同请求重复 ID `duplicate/duplicate_in_request` → 同达人同项目已排队或已发送 `duplicate` → `skipped/no_email` → `duplicate/duplicate_email` → `eligible`。邮箱仅内部去首尾空白、域名转小写，保留首个合格者。
-3. 按不同有效邮箱计数。超过 200 时本方案保留分析，整批标为「需补信息」，建议重新分组。行内 `eligible` 也不能单独推进。未超限的合格计划进入「需人确认」。计划永远不产生 `queued` 或 `sent`。
+2. 先核对邀请历史。记录冲突或失败原因不明时，不能据此断言已邀请或允许重邀。能定位项目和达人时仅暂停对应行，只知道达人时跨项目暂停该达人，只知道项目时暂停整个项目，两者都不明时暂停全部邀请计划。提示核实历史，独立筛选仍可继续。
+3. 服务端按原顺序逐行返回行号、达人 ID、计划状态和原因。模拟判定顺序为达人不存在或该行历史待核实 `failed` → 项目过期 `skipped/project_expired` → 同请求重复 ID `duplicate/duplicate_in_request` → 同达人同项目已有邀请 `duplicate/already_invited` → `skipped/no_email` → `duplicate/duplicate_email` → `eligible`。邮箱仅内部去首尾空白、域名转小写，保留首个合格者。
+4. 已有邀请包括已入队、已发送，以及本轮 `failed/drain_budget_exceeded`、正等待服务端重试的记录。最后一种仍是本轮失败，计划排重只为避免二次触达。
+5. 按不同有效邮箱计数。超过 200 时本方案保留分析，整批标为「需补信息」，建议重新分组。行内 `eligible` 也不能单独推进。未超限的合格计划进入「需人确认」。计划永远不产生 `queued` 或 `sent`。
 
 #### `draft_negotiation` · 只生成措辞
 
