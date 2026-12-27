@@ -342,7 +342,176 @@ def run_suite(snapshot: Path, py312_stdlib: Path) -> int:
             capture_output=True, text=True,
         )
         assert r4.returncode == 1
-        ok("CLI edge cases: invalid UTF-8 (exit 1/invalid_json), dir-as-fixtures (exit 1/input_unreadable), --fixtures w/o --output-dir (exit 2), symlink output-dir (exit 1)")
+
+        # 8b. --help exits 0 and writes no files
+        help_dir = tp / "help_dir"
+        r_help = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--help"],
+            capture_output=True, text=True, cwd=str(tp),
+        )
+        assert r_help.returncode == 0 and not help_dir.exists()
+
+        # 8c. Unknown CLI flag with secret canary exits 2, writes no files, never echoes canary
+        canary_flag = "--secret=CANARY_ARG_VALUE_98765"
+        r_arg = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), canary_flag],
+            capture_output=True, text=True,
+        )
+        assert r_arg.returncode == 2
+        assert "CANARY_ARG_VALUE_98765" not in (r_arg.stdout + r_arg.stderr)
+
+        # 8d. Input == output file protection (original input untouched)
+        same_dir = tp / "same_dir"
+        same_dir.mkdir()
+        fake_in = same_dir / "report.md"
+        fake_in.write_text(json.dumps(base_doc()), encoding="utf-8")
+        orig_in_bytes = fake_in.read_bytes()
+        r_same = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--fixtures", str(fake_in), "--output-dir", str(same_dir)],
+            capture_output=True, text=True,
+        )
+        assert r_same.returncode == 1 and fake_in.read_bytes() == orig_in_bytes
+
+        # 8e. Symlink target file inside output-dir rejected and target untouched
+        sym_file_dir = tp / "sym_file_dir"
+        sym_file_dir.mkdir()
+        victim = tp / "victim.txt"
+        victim.write_text("DO_NOT_OVERWRITE", encoding="utf-8")
+        (sym_file_dir / "report.md").symlink_to(victim)
+        r_symf = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--output-dir", str(sym_file_dir)],
+            capture_output=True, text=True,
+        )
+        assert r_symf.returncode == 1 and victim.read_text(encoding="utf-8") == "DO_NOT_OVERWRITE"
+
+        # 8f. Regular file occupying --output-dir rejected and untouched
+        file_as_dir = tp / "not_a_dir"
+        file_as_dir.write_text("KEEP_ME", encoding="utf-8")
+        r_fad = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--output-dir", str(file_as_dir)],
+            capture_output=True, text=True,
+        )
+        assert r_fad.returncode == 1 and file_as_dir.read_text(encoding="utf-8") == "KEEP_ME"
+
+        # 8g. Fatal input replaces stale report.md & errors.log cleanly without echoing raw input, and leaves default snapshot copies untouched
+        stale_dir = tp / "stale_dir"
+        r_good = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--output-dir", str(stale_dir)],
+            capture_output=True, text=True,
+        )
+        assert r_good.returncode == 0 and "33 条结论" in (stale_dir / "report.md").read_text(encoding="utf-8")
+        bad_secret_json = tp / "broken_secret.json"
+        bad_secret_json.write_text('{"leak":"SECRET_BROKEN_JSON_BODY",', encoding="utf-8")
+        snap_root_rep_before = (snapshot / "report.md").read_bytes()
+        r_bad = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--fixtures", str(bad_secret_json), "--output-dir", str(stale_dir)],
+            capture_output=True, text=True,
+        )
+        assert r_bad.returncode == 1
+        stale_rep = (stale_dir / "report.md").read_text(encoding="utf-8")
+        stale_err = (stale_dir / "errors.log").read_text(encoding="utf-8")
+        assert "本次运行失败" in stale_rep and "33 条结论" not in stale_rep
+        assert "invalid_json" in stale_err
+        assert "SECRET_BROKEN_JSON_BODY" not in (stale_rep + stale_err + r_bad.stdout + r_bad.stderr)
+        assert (snapshot / "report.md").read_bytes() == snap_root_rep_before
+
+        # 8h. Cyclic symlink input exits 1 and replaces stale report with input_unreadable
+        cyc_a = tp / "cyc_a.json"
+        cyc_b = tp / "cyc_b.json"
+        cyc_a.symlink_to(cyc_b)
+        cyc_b.symlink_to(cyc_a)
+        r_cyc = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--fixtures", str(cyc_a), "--output-dir", str(stale_dir)],
+            capture_output=True, text=True,
+        )
+        assert r_cyc.returncode == 1 and "input_unreadable" in (stale_dir / "errors.log").read_text(encoding="utf-8")
+
+        # 8i. Zero-error input produces 0-byte errors.log and renders all 5 category headers
+        zero_in = tp / "zero_err.json"
+        zd = base_doc()
+        zd["creators"] = [{"creatorId": "z1", "name": "ZeroErr", "platform": "TikTok", "hasContact": True, "avgViews": 100}]
+        zd["scenarios"] = [{"scenarioId": "ok1", "tool": "screen_creators", "params": {}}]
+        zero_in.write_text(json.dumps(zd), encoding="utf-8")
+        zero_out = tp / "zero_out"
+        r_zero = subprocess.run(
+            [str(py312_stdlib), "-I", "-S", str(snapshot / "agent_bridge/agent_bridge.py"), "--fixtures", str(zero_in), "--output-dir", str(zero_out)],
+            capture_output=True, text=True,
+        )
+        assert r_zero.returncode == 0
+        assert (zero_out / "errors.log").stat().st_size == 0
+        zrep = (zero_out / "report.md").read_text(encoding="utf-8")
+        for cat in ("越权拒绝", "成本受限", "需补信息", "需人确认", "可推进"):
+            assert f"## {cat}（" in zrep
+        ok("CLI edge cases: invalid UTF-8, dir-as-fixtures, missing --output-dir, symlink dir/file, input==output collision, file-as-dir, --help, secret-arg redaction, stale-report refresh, cyclic symlink, and 0-byte errors.log")
+
+    # 8j. Call-count discipline (QA-2 assumption #3: 0 calls on preflight reject, at most 1 call on fault)
+    call_counter = 0
+
+    def counting_fault_adapter(tool_name: str, params: dict[str, Any]) -> Any:
+        nonlocal call_counter
+        call_counter += 1
+        return bridge.MockResponse(429, 10, "UPSTREAM_429_BODY")
+
+    # Preflight failure: forbidden param, invalid param, unpaid unauthorized, insufficient balance, disallowed access
+    for bad_sc, acc in (
+        (bridge.Scenario("plan_invite_batch", {"projectId": "spring", "creatorIds": ["c01"], "email": "a@b.test"}, None), bridge.Access()),
+        (bridge.Scenario("screen_creators", {"mode": "keyword"}, None), bridge.Access()),
+        (bridge.Scenario("screen_creators", {}, None), bridge.Access(allowed=False)),
+        (bridge.Scenario("screen_creators", {}, None), bridge.Access(paid=True, authorized=False)),
+        (bridge.Scenario("screen_creators", {}, None), bridge.Access(paid=True, authorized=True, sufficient_balance=False)),
+    ):
+        call_counter = 0
+        res_pre = bridge.run_scenario("pre", bad_sc, sample_store, call_tool=counting_fault_adapter, access=acc)
+        assert call_counter == 0, f"Preflight rejected scenario still invoked adapter ({call_counter} times)!"
+        assert ao_validator.is_valid(res_pre.outputs[0])
+
+    # Fault response: invoked exactly once, no silent retry or fallback
+    call_counter = 0
+    res_once = bridge.run_scenario("once", bridge.Scenario("screen_creators", {}, None), sample_store, call_tool=counting_fault_adapter)
+    assert call_counter == 1 and res_once.outputs[0]["category"] == "成本受限"
+    ok("QA-2 Assumption #3: Preflight rejection makes 0 tool calls; 429 fault makes exactly 1 tool call without silent retry")
+
+    # 8k. Damaged history isolation scope (D80/D81/D82): project-scoped vs creator-scoped vs global pause
+    with tempfile.TemporaryDirectory(prefix="qa2-hist-") as tmp:
+        hd = base_doc()
+        hd["projects"] = [
+            {"projectId": "pA", "expiresAt": "2026-04-01T00:00:00Z"},
+            {"projectId": "pB", "expiresAt": "2026-04-01T00:00:00Z"},
+        ]
+        hd["creators"] = [
+            {"creatorId": "c1", "name": "C1", "platform": "TikTok", "hasContact": True},
+            {"creatorId": "c2", "name": "C2", "platform": "TikTok", "hasContact": True},
+        ]
+        hd["serverContacts"] = [
+            {"creatorId": "c1", "email": "c1@example.invalid"},
+            {"creatorId": "c2", "email": "c2@example.invalid"},
+        ]
+        # Damaged row: creator known (c1), project missing -> pause c1 across ALL projects, c2 unaffected in both
+        hd["invitationResults"] = [
+            {"invitationId": "bad1", "creatorId": "c1", "status": "queued"},
+        ]
+        hp = Path(tmp) / "hist.json"
+        hp.write_text(json.dumps(hd), encoding="utf-8")
+        hst = bridge.load_fixtures(hp)
+        p_a = bridge.plan_invite_batch(["c1", "c2"], bridge.InviteContext(hst, "pA"))
+        p_b = bridge.plan_invite_batch(["c1", "c2"], bridge.InviteContext(hst, "pB"))
+        assert [(r.status, r.reason) for r in p_a.rows] == [("failed", "history_unverified"), ("eligible", None)]
+        assert [(r.status, r.reason) for r in p_b.rows] == [("failed", "history_unverified"), ("eligible", None)]
+
+        # Damaged row: project known (pA), creator missing -> pause pA completely, pB unaffected
+        hd["invitationResults"] = [
+            {"invitationId": "bad2", "projectId": "pA", "status": "queued"},
+        ]
+        hp.write_text(json.dumps(hd), encoding="utf-8")
+        hst2 = bridge.load_fixtures(hp)
+        try:
+            bridge.plan_invite_batch(["c1"], bridge.InviteContext(hst2, "pA"))
+            raise AssertionError("Expected pA to pause with history_unverified")
+        except bridge.RuleError as exc:
+            assert str(exc) == "history_unverified"
+        p_b2 = bridge.plan_invite_batch(["c1"], bridge.InviteContext(hst2, "pB"))
+        assert p_b2.rows[0].status == "eligible"
+        ok("D80/D81/D82 damaged history isolation: creator-only damage pauses creator across projects; project-only damage pauses only that project")
 
     # 9. Check HTTPS replacement slot visibility & module-level call_tool
     src = (snapshot / "agent_bridge/agent_bridge.py").read_text(encoding="utf-8")
