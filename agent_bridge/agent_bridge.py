@@ -166,6 +166,8 @@ def _invitation(row: Row) -> Invitation:
             reason = None
         elif _REASON_STATUS[reason] != status:
             raise FixtureError("invalid_input")
+        elif reason == "already_invited":
+            reason = None  # Only a new plan can establish this reason.
     return Invitation(project, creator, status, reason)
 
 
@@ -647,7 +649,11 @@ def explain_invitation(
     key = locator if collision else _display_id(key, locator)
     status, reason = item.status, item.reason
     evidence = [_fact("invitation", key, "status", status.value)]
-    if reason is not None and _REASON_STATUS.get(reason) == status:
+    if (
+        reason is not None
+        and reason != "already_invited"
+        and _REASON_STATUS.get(reason) == status
+    ):
         evidence.append(_fact("invitation", key, "reason", reason))
         return _output(key, *_INVITE_MESSAGES[reason], evidence, reason)
     if status == "queued":
@@ -1025,6 +1031,7 @@ def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
         retry = error.retry_after
         if status == 429 and type(retry) is int and retry >= 0:
             issue["retry_after"] = retry
+            facts.append(_fact("tool", key, "retry_after", retry))
             action = (
                 f"调用方按 Retry-After 至少等待 {retry} 秒。"
                 "仅在原授权有效且可安全重放时补试一次，否则或再限流请转人工。"

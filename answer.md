@@ -206,7 +206,11 @@
         }},
         {"properties": {
           "source": {"enum": ["plan", "invitation"]}, "field": {"const": "reason"},
-          "value": {"enum": ["no_email", "project_expired", "duplicate_in_request", "duplicate_email", "already_invited"]}
+          "value": {"enum": ["no_email", "project_expired", "duplicate_in_request", "duplicate_email"]}
+        }},
+        {"properties": {
+          "source": {"const": "plan"}, "field": {"const": "reason"},
+          "value": {"const": "already_invited"}
         }},
         {"properties": {
           "source": {"const": "invitation"}, "field": {"const": "reason"},
@@ -220,12 +224,18 @@
         {"properties": {
           "source": {"const": "tool"}, "field": {"const": "http_status"},
           "value": {"enum": [401, 403, 429]}
+        }},
+        {"properties": {
+          "source": {"const": "tool"}, "field": {"const": "retry_after"},
+          "value": {"type": "integer", "minimum": 0}
         }}
       ]
     }
   }
 }
 ```
+
+`already_invited` 只用于计划。历史若只知道重复，保留 `duplicate`，原因待核实。程序仅在 429 且等待秒数有效时，在同一对象的 `http_status` 后追加 `retry_after` 证据。
 
 证据必须能回查到同一对象的规则、结构化返回值或经核对的计数。`confidence` 对应这句结论的证据等级，1 为直接证据，0.5 为部分证据，0 为无法核实（空证据，需补信息）。它不代表成交概率。程序只从已核验的字段和固定文案构造输出，额外检查事实与来源是否相符。不得把整段上游文本拼入结论或动作。错误正文、邮箱、令牌和堆栈都不透传，未知错误只保留安全原因码和关联标识。
 

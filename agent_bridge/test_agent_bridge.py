@@ -1125,6 +1125,24 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("服务端", retry["recommended_next_action"])
         self.assertEqual(retry["evidence"][1]["value"], "drain_budget_exceeded")
 
+    def test_already_invited_is_only_a_plan_reason(self) -> None:
+        data = json.loads(SAMPLE.read_bytes())
+        data["invitationResults"][1]["reason"] = "already_invited"
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text(json.dumps(data))
+            store = bridge.load_fixtures(path)
+        self.assertIsNone(store.invitations["i2"].reason)
+        direct = bridge.Invitation(
+            "winter", "c02", bridge.InvitationStatus.DUPLICATE, "already_invited"
+        )
+        for item in (store.invitations["i2"], direct):
+            row = bridge.explain_invitation("i2", item)
+            self.assertEqual([f["value"] for f in row["evidence"]], ["duplicate"])
+            self.assertEqual(row["confidence"], 0.5)
+        plan = bridge.run_scenario("s", store.scenarios["spring-list"], store)
+        self.assertIn("already_invited", plan.outputs[0]["blockers"])
+
     def test_partial_history_does_not_expose_or_invent_reason(self) -> None:
         for status in ("failed", "duplicate", "skipped"):
             for reason in (None, "untrusted_detail"):
@@ -1376,10 +1394,30 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(r.outputs[0]["category"], "成本受限")
                 if type(value) is int and value >= 0:
                     self.assertEqual(r.errors[0]["retry_after"], value)
+                    self.assertEqual(
+                        r.outputs[0]["evidence"],
+                        [
+                            {
+                                "source": "tool",
+                                "object_id": "s",
+                                "field": "http_status",
+                                "value": 429,
+                            },
+                            {
+                                "source": "tool",
+                                "object_id": "s",
+                                "field": "retry_after",
+                                "value": value,
+                            },
+                        ],
+                    )
                     self.assertIn("安全重放", action)
                     self.assertIn("一次", action)
                 else:
                     self.assertNotIn("retry_after", r.errors[0])
+                    self.assertEqual(
+                        [f["field"] for f in r.outputs[0]["evidence"]], ["http_status"]
+                    )
                     self.assertIn("人工", action)
                     self.assertNotIn("等待", action)
 
