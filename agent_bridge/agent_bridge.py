@@ -51,6 +51,12 @@ class Invitation:
     status: InvitationStatus
     reason: str | None
 
+    @property
+    def blocks_reinvite(self) -> bool:
+        return (
+            self.status in ("queued", "sent") or self.reason == "drain_budget_exceeded"
+        )
+
 
 @dataclass(frozen=True)
 class QuoteThread:
@@ -89,8 +95,7 @@ class FixtureStore:
         return {
             i.creator_id
             for i in self.invitations.values()
-            if i.project_id == project_id
-            and (i.status in ("queued", "sent") or i.reason == "drain_budget_exceeded")
+            if i.project_id == project_id and i.blocks_reinvite
         }
 
     def email_key(self, creator_id: str) -> str | None:
@@ -323,6 +328,16 @@ def load_fixtures(path: Path) -> FixtureStore:
         if item.status == InvitationStatus.FAILED
         and item.reason != "drain_budget_exceeded"
     }
+    confirmed = {
+        (i.project_id, i.creator_id) for i in invitations.values() if i.blocks_reinvite
+    }
+    uncertain.update(
+        (i.project_id, i.creator_id)
+        for i in invitations.values()
+        if i.status == InvitationStatus.DUPLICATE
+        and i.reason is None
+        and (i.project_id, i.creator_id) not in confirmed
+    )
     # Keep only trustworthy scope identifiers from quarantined history.
     for issue in issues:
         if issue.collection == "invitationResults":

@@ -271,7 +271,8 @@ class FixtureTests(unittest.TestCase):
                     self.assertIn("i", store.invitations)
                     self.assertIsNone(store.invitations["i"].reason)
                     self.assertEqual(
-                        ("p", "c") in store.uncertain_history, status == "failed"
+                        ("p", "c") in store.uncertain_history,
+                        status in ("failed", "duplicate"),
                     )
                     row = bridge.run_workflow(store).outputs[0]
                     self.assertEqual(row["confidence"], 0.5)
@@ -1018,6 +1019,79 @@ class InvitationTests(unittest.TestCase):
                     [("failed", "history_unverified"), ("eligible", None)],
                 )
                 self.assertEqual(plan.unique_emails, 1)
+
+    def test_unverified_duplicate_pauses_only_its_creator_and_project(self) -> None:
+        base = {
+            "invitationId": "h",
+            "projectId": "p",
+            "creatorId": "0",
+            "status": "duplicate",
+        }
+        for fields in (
+            {},
+            {"reason": " "},
+            {"reason": "unknown"},
+            {"reason": "already_invited"},
+        ):
+            with self.subTest(fields=fields):
+                context = self.generated_context(2, history=[{**base, **fields}])
+                plan = bridge.plan_invite_batch(["0", "1"], context)
+                self.assertEqual(
+                    [(r.status, r.reason) for r in plan.rows],
+                    [("failed", "history_unverified"), ("eligible", None)],
+                )
+                self.assertEqual(plan.unique_emails, 1)
+                other = bridge.InviteContext(context.store, "other")
+                self.assertEqual(
+                    bridge.plan_invite_batch(["0"], other).unique_emails, 1
+                )
+
+    def test_unverified_duplicate_yields_to_confirmed_delivery_history(self) -> None:
+        entry = {"projectId": "p", "creatorId": "0"}
+        unknown: bridge.Row = {**entry, "invitationId": "a", "status": "duplicate"}
+        for state, reason in (
+            ("queued", None),
+            ("sent", None),
+            ("failed", "drain_budget_exceeded"),
+        ):
+            confirmed: bridge.Row = {
+                **entry,
+                "invitationId": "b",
+                "status": state,
+                "reason": reason,
+            }
+            for history in ([unknown, confirmed], [confirmed, unknown]):
+                with self.subTest(state=state, history=history):
+                    plan = bridge.plan_invite_batch(
+                        ["0"], self.generated_context(1, history=history)
+                    )
+                    self.assertEqual(plan.rows[0].reason, "already_invited")
+                    self.assertEqual(plan.unique_emails, 0)
+
+    def test_known_batch_duplicates_and_skips_do_not_reserve_a_contact(self) -> None:
+        for state, reason in (
+            ("duplicate", "duplicate_email"),
+            ("duplicate", "duplicate_in_request"),
+            ("skipped", None),
+        ):
+            history = [
+                {
+                    "invitationId": "h",
+                    "projectId": "p",
+                    "creatorId": "0",
+                    "status": state,
+                    "reason": reason,
+                }
+            ]
+            with self.subTest(reason=reason):
+                self.assertEqual(
+                    bridge.plan_invite_batch(
+                        ["0"], self.generated_context(1, history=history)
+                    )
+                    .rows[0]
+                    .status,
+                    "eligible",
+                )
 
     def test_failed_history_needs_known_retry_state_before_replanning(self) -> None:
         base = {"projectId": "p", "status": "failed"}
