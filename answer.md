@@ -300,7 +300,7 @@
 {
   "object_id": "batch_02",
   "category": "需补信息",
-  "conclusion": "没有全部发出。i1 缺少有效邮箱，已跳过。i2 邮箱重复，本行未另发。无法据此判断原邀请是否送达。",
+  "conclusion": "本批未发出新邀请。i1 缺少有效邮箱，已跳过。i2 邮箱重复，本行未另发。无法据此判断原邀请是否送达。",
   "confidence": 1,
   "blockers": ["no_email", "duplicate_email"],
   "recommended_next_action": "请在平台核实 i1 的联系方式，按原邀请记录查询 i2 的投递状态，避免重复触达。",

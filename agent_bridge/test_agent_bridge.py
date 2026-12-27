@@ -1159,11 +1159,30 @@ class HistoryTests(unittest.TestCase):
         result = bridge.summarize_invitations("batch_02", ["i1", "i2"], self.store)
         self.assertEqual(result["category"], "需补信息")
         self.assertEqual(result["blockers"], ["no_email", "duplicate_email"])
-        self.assertIn("没有全部发出", result["conclusion"])
+        self.assertIn("本批未发出新邀请", result["conclusion"])
+        self.assertIn("原邀请", result["conclusion"])
         self.assertEqual(
             [f["object_id"] for f in result["evidence"]], ["i1", "i1", "i2", "i2"]
         )
         self.assertNotIn("已发送", str(result))
+
+    def test_batch_skips_and_retries_describe_only_verified_outcomes(self) -> None:
+        for members, phrases in [
+            (["i1", "i6"], ["2 条已跳过", "本批未发出新邀请"]),
+            (["i5"], ["1 条本轮失败", "投递预算耗尽", "服务端下轮重试"]),
+            (
+                ["i3", "i4", "i5"],
+                ["1 条已入队", "1 条已发送", "1 条本轮失败", "服务端下轮重试"],
+            ),
+        ]:
+            with self.subTest(members=members):
+                summary = bridge.summarize_invitations("batch", members, self.store)[
+                    "conclusion"
+                ]
+                for phrase in phrases:
+                    self.assertIn(phrase, summary)
+                self.assertNotIn("原邀请", summary)
+                self.assertNotIn("已送达", summary)
 
     def test_incomplete_or_unrelated_history_cannot_prove_batch_success(self) -> None:
         for members in ([], ["unknown"], ["i4", "i7"]):

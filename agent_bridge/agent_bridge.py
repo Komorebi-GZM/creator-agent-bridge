@@ -711,18 +711,34 @@ def summarize_invitations(
     blockers = [b for row in rows for b in row["blockers"]]
     category = _priority(rows)
     actions = list(dict.fromkeys(row["recommended_next_action"] for row in rows))
-    statuses = {i.status for i in records.values()}
+    counts = Counter(i.status.value for i in records.values())
     if len(records) != len(members):
         conclusion = "批次明细不完整，无法核实全部发送状态。"
         category = Category.MISSING
         blockers.append("invalid_batch")
         actions.insert(0, "请核对批次成员。")
-    elif statuses == {"sent"}:
+    elif counts["sent"] == len(records):
         conclusion = "所列邀请全部已发送，送达情况未知。"
-    elif statuses == {"queued"} or statuses == {"queued", "sent"}:
-        conclusion = "仍有入队记录，无法确认全部发出。"
     else:
-        conclusion = "没有全部发出，不能据此判断原邀请是否送达。"
+        labels = {
+            "sent": "已发送",
+            "queued": "已入队",
+            "failed": "本轮失败",
+            "skipped": "已跳过",
+            "duplicate": "重复",
+        }
+        conclusion = (
+            "，".join(f"{n} 条{labels[state]}" for state, n in counts.items()) + "。"
+        )
+        if counts.keys() <= {"skipped", "duplicate"}:
+            conclusion = "本批未发出新邀请。" + conclusion
+        if counts["duplicate"]:
+            conclusion += "无法据此判断原邀请是否送达。"
+        if counts["sent"] or counts["queued"]:
+            conclusion += "送达情况未知。"
+        retries = sum(b == "drain_budget_exceeded" for b in blockers)
+        if retries:
+            conclusion += f"其中 {retries} 条投递预算耗尽，需服务端下轮重试。"
     return _output(
         batch_id,
         category,
