@@ -233,6 +233,32 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(store.blocked_creators("other"), {"f"})
         self.assertEqual(store.invitations["i3"].status, "failed")
 
+    def test_unverified_text_reasons_preserve_only_known_execution_status(self) -> None:
+        for status in ("failed", "duplicate", "skipped"):
+            for reason in ("", "   ", "private marker", "private_marker"):
+                with self.subTest(status=status, reason=reason):
+                    self.data["invitationResults"] = [
+                        {
+                            "invitationId": "i",
+                            "creatorId": "c",
+                            "projectId": "p",
+                            "status": status,
+                            "reason": reason,
+                        }
+                    ]
+                    store = self.load()
+                    self.assertIn("i", store.invitations)
+                    self.assertIsNone(store.invitations["i"].reason)
+                    self.assertEqual(
+                        ("p", "c") in store.uncertain_history, status == "failed"
+                    )
+                    row = bridge.run_workflow(store).outputs[0]
+                    self.assertEqual(row["confidence"], 0.5)
+                    self.assertEqual([f["value"] for f in row["evidence"]], [status])
+                    self.assertNotIn("private", repr(row))
+        self.data["invitationResults"][0]["reason"] = {"raw": "private"}
+        self.assertFalse(self.load().invitations)
+
     def test_invalid_execution_state_and_missing_fields_are_isolated(self) -> None:
         self.data["invitationResults"] = [
             {
@@ -969,7 +995,7 @@ class InvitationTests(unittest.TestCase):
             [(i.status, i.reason) for i in context.store.invitations.values()],
             [
                 ("failed", None),
-                ("failed", "unknown_cause"),
+                ("failed", None),
                 ("failed", "drain_budget_exceeded"),
             ],
         )
@@ -1640,6 +1666,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result.outputs[2]["category"], "可推进")
         self.assertNotIn("sensitive", str(result))
 
+    def test_history_hold_does_not_invent_an_input_error(self) -> None:
+        data = json.loads(SAMPLE.read_text())
+        del data["invitationResults"][3]["creatorId"]
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text(json.dumps(data))
+            result = bridge.run_workflow(bridge.load_fixtures(path))
+        row = next(o for o in result.outputs if o["object_id"] == "spring-list")
+        self.assertEqual(row["blockers"], ["history_unverified"])
+        self.assertEqual(row["evidence"], [])
+        self.assertEqual(row["confidence"], 0)
+        self.assertIn("历史", row["recommended_next_action"])
+
     def test_damaged_invitation_history_cannot_produce_a_sent_claim(self) -> None:
         data = json.loads(SAMPLE.read_text())
         data["invitationResults"][3]["reason"] = "no_email"
@@ -1652,6 +1691,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(by_key["invitationResults:4"]["category"], "需补信息")
         failed = by_key["spring-list:6:c05"]
         self.assertEqual(failed["blockers"], ["history_unverified"])
+        self.assertEqual(failed["confidence"], 0.5)
+        self.assertIn("历史", failed["recommended_next_action"])
+        self.assertIn("失败", failed["conclusion"])
         self.assertEqual([f["value"] for f in failed["evidence"]], ["failed"])
         self.assertIn(
             {"object_id": "spring-list:6:c05", "reason": "history_unverified"},

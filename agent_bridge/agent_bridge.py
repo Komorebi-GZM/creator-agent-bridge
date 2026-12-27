@@ -148,12 +148,13 @@ def _invitation(row: Row) -> Invitation:
         status = InvitationStatus(status)
     except ValueError:
         raise FixtureError("invalid_input") from None
-    if reason is not None and (
-        not _valid_id(reason)
-        or status in ("sent", "queued")
-        or _REASON_STATUS.get(reason, status) != status
-    ):
-        raise FixtureError("invalid_input")
+    if reason is not None:
+        if not isinstance(reason, str) or status in ("sent", "queued"):
+            raise FixtureError("invalid_input")
+        if reason not in _REASON_STATUS:
+            reason = None
+        elif _REASON_STATUS[reason] != status:
+            raise FixtureError("invalid_input")
     return Invitation(project, creator, status, reason)
 
 
@@ -966,8 +967,8 @@ _FAILURES = {
     ),
     "history_unverified": (
         Category.MISSING,
-        "邀请历史无法核实，已暂停计划。",
-        "请核实历史及重试状态。",
+        "本行计划失败，原因待核实。",
+        "暂停相关邀请，请核实历史及重试状态。",
     ),
     "invalid_access": (Category.MISSING, "", "请平台核实权限与费用授权后再试。"),
     "unknown": (Category.MISSING, "", "请人工核实工具响应。"),
@@ -1009,9 +1010,7 @@ def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
             )
     elif code == "cost_authorization":
         facts.append(_fact("policy", "COST-01", "rule", code))
-    elif code == "history_unverified":
-        facts.append(_fact("tool", key, "reason", "invalid_input"))
-    elif code not in ("unknown", "invalid_access"):
+    elif code not in ("unknown", "invalid_access", "history_unverified"):
         facts.append(_fact("tool", key, "reason", code))
     return WorkflowResult(
         [_output(key, category, conclusion, action, facts, code)], [issue]
@@ -1088,7 +1087,13 @@ def _plan_row(key: str, entry: PlanRow) -> Row:
     if status == "failed" and reason in ("not_found", "history_unverified"):
         if reason == "not_found":
             facts.append(_fact("tool", key, "reason", reason))
-        return _output(key, *_FAILURES[reason], facts, reason)
+        return _output(
+            key,
+            *_FAILURES[reason],
+            facts,
+            reason,
+            confidence=0.5 if reason == "history_unverified" else 1,
+        )
     if (
         status in ("skipped", "duplicate")
         and reason
