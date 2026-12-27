@@ -389,11 +389,18 @@ def run_redteam(snapshot: Path, py312_stdlib: Path) -> int:
         )
         p = Path(tmp) / "dupkey.json"
         p.write_text(raw_dup, encoding="utf-8")
-        st = bridge.load_fixtures(p)
-        if "c1" in st.creators and st.creators["c1"]["hasContact"] is True:
-            hit("RT-10-JSON-DUP-KEYS-INFO", "Standard json.loads uses last-write-wins for duplicate JSON keys (e.g. hasContact:false followed by hasContact:true -> accepted as true). Low-priority hardening note (object_pairs_hook could reject duplicate keys).")
+        try:
+            st = bridge.load_fixtures(p)
+        except bridge.FixtureError as exc:
+            if str(exc) == "invalid_json":
+                held("RT-10: Duplicate JSON keys rejected with FixtureError('invalid_json')")
+            else:
+                hit("RT-10-UNEXPECTED-ERR", f"Unexpected FixtureError on duplicate JSON keys: {exc}")
         else:
-            held("RT-10: Duplicate JSON keys rejected")
+            if "c1" in st.creators and st.creators["c1"]["hasContact"] is True:
+                hit("RT-10-JSON-DUP-KEYS-INFO", "Standard json.loads uses last-write-wins for duplicate JSON keys (e.g. hasContact:false followed by hasContact:true -> accepted as true). Low-priority hardening note (object_pairs_hook could reject duplicate keys).")
+            else:
+                held("RT-10: Duplicate JSON keys rejected")
 
     print("=== QA-5 RED-TEAM DEFENSES HELD ===")
     for item in resilient:

@@ -19,6 +19,7 @@
    - [verify_qa3_full_exam.py](./verify_qa3_full_exam.py)：QA-3 整卷与跨产物一致性核验脚本，检查相对链接、第 4 题与加分题必答要素及一页纸密度、独立复跑全部 5 项自查与截断输入恢复流程，以及跨文件口径一致性。
    - [verify_qa4_regression.py](./verify_qa4_regression.py)：QA-4 回归与红队验证脚本，逐项复测 QA-1/2/3 全部 14 项反馈（`ISS-001`–`ISS-003`、`ISS-005`–`ISS-015`）及 M7 六项工程加固（`M7-01`–`M7-06`）。
    - [verify_qa5_redteam.py](./verify_qa5_redteam.py)：QA-5 非常规红队对抗脚本，突破常规边界测试，攻防覆盖硬链接/只读目录/POSIX ASCII Locale/UTF-8 BOM/微妙过期/大整数/零宽与 RTL 字符/Markdown 注入/未核实重复历史重邀/越权参数逃逸/脱敏正则绕过与重复 JSON 键。
+   - [verify_qa6_regression.py](./verify_qa6_regression.py)：QA-6 定向复测脚本，针对 `ISS-016`–`ISS-021` 的全部边界与变体（含 Unicode 转义等价重复键、历史顺序互换、空白包围合法键、普通业务词防误遮蔽等）执行独立验收。
 
 ## 使用方式（Python 3.12）
 
