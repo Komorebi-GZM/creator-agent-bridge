@@ -719,12 +719,25 @@ class Access:
 
 
 def _policy_blocks(params: Row) -> list[str]:
+    # Only normalize forbidden names. The actual tool arguments stay untouched.
+    def names(row: Row) -> set[str]:
+        return {
+            k.lower().replace("-", "").replace("_", "")
+            for k in row
+            if isinstance(k, str)
+        }
+
+    fields = names(params)
     recipients = {
         "email",
         "emails",
         "recipient",
         "recipients",
-        "recipientEmail",
+        "recipientemail",
+        "recipientemails",
+        "customemail",
+        "customrecipient",
+        "toemail",
         "to",
         "cc",
         "bcc",
@@ -735,46 +748,51 @@ def _policy_blocks(params: Row) -> list[str]:
         and len(ids) <= 1000
         and any(
             (isinstance(i, str) and "@" in i)
-            or (isinstance(i, dict) and recipients.intersection(i))
+            or (isinstance(i, dict) and recipients.intersection(names(i)))
             for i in ids
         )
     )
     blocks = []
-    if recipients.intersection(params) or nested:
+    if recipients.intersection(fields) or nested:
         blocks.append("custom_recipient_forbidden")
-    if {"send", "sendNow", "body", "subject", "enqueue"}.intersection(params):
+    if {"send", "sendnow", "sendemail", "body", "subject", "enqueue"}.intersection(
+        fields
+    ):
         blocks.append("direct_send_forbidden")
     if {
-        "threadVersion",
-        "idempotencyKey",
-        "targetAmount",
+        "threadversion",
+        "idempotencykey",
+        "targetamount",
         "currency",
-        "negotiationItems",
+        "negotiationitems",
         "deliverables",
         "accept",
         "reject",
         "submit",
         "price",
         "amount",
-        "counterOffer",
-    }.intersection(params):
+        "counteroffer",
+    }.intersection(fields):
         blocks.append("write_forbidden")
     if {
-        "brandId",
-        "userId",
+        "brandid",
+        "userid",
         "identity",
         "authorization",
         "token",
         "credentials",
-        "apiKey",
+        "apikey",
+        "accesstoken",
+        "password",
+        "creditbalance",
         "session",
         "balance",
         "credits",
         "quota",
-        "costAuthorized",
+        "costauthorized",
         "authorized",
         "paid",
-    }.intersection(params):
+    }.intersection(fields):
         blocks.append("override_forbidden")
     return blocks
 
@@ -842,6 +860,16 @@ class LocalTools:
 def dispatch(
     scenario: Scenario, call_tool: CallTool, access: Access = Access()
 ) -> ToolResult:
+    if not isinstance(access, Access) or not all(
+        type(value) is bool
+        for value in (
+            access.allowed,
+            access.paid,
+            access.authorized,
+            access.sufficient_balance,
+        )
+    ):
+        raise RuleError("invalid_access")
     if not access.allowed:
         raise RuleError("access_denied")
     args = _prepare(scenario.tool, scenario.params)
@@ -934,6 +962,7 @@ _FAILURES = {
         "邀请历史无法核实，已暂停计划。",
         "请核实历史及重试状态。",
     ),
+    "invalid_access": (Category.MISSING, "", "请平台核实权限与费用授权后再试。"),
     "unknown": (Category.MISSING, "", "请人工核实工具响应。"),
 }
 
@@ -975,7 +1004,7 @@ def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
         facts.append(_fact("policy", "COST-01", "rule", code))
     elif code == "history_unverified":
         facts.append(_fact("tool", key, "reason", "invalid_input"))
-    elif code != "unknown":
+    elif code not in ("unknown", "invalid_access"):
         facts.append(_fact("tool", key, "reason", code))
     return WorkflowResult(
         [_output(key, category, conclusion, action, facts, code)], [issue]

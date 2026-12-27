@@ -1302,6 +1302,58 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("rogue", repr(result))
 
+    def test_unverified_access_flags_never_grant_permission_or_spend(self) -> None:
+        invalid: list[dict[str, Any]] = [
+            {"allowed": "false"},
+            {"paid": 0},
+            {"paid": True, "authorized": "false"},
+            {"paid": True, "authorized": True, "sufficient_balance": 1},
+        ]
+        for flags in invalid:
+            with self.subTest(flags=flags):
+                call = Mock(return_value=[])
+                r = bridge.run_scenario(
+                    "s",
+                    self.store.scenarios["default"],
+                    self.store,
+                    call,
+                    bridge.Access(**flags),
+                )
+                call.assert_not_called()
+                row = r.outputs[0]
+                self.assertEqual(row["category"], "需补信息")
+                self.assertEqual(row["confidence"], 0)
+                self.assertEqual(row["evidence"], [])
+                self.assertIn("平台", row["recommended_next_action"])
+                self.assertEqual(r.errors[0]["reason"], "invalid_access")
+
+    def test_aliases_are_forbidden_without_relaxing_valid_parameter_names(self) -> None:
+        for field, code in (
+            ("CUSTOM-EMAIL", "custom_recipient_forbidden"),
+            ("recipient_email", "custom_recipient_forbidden"),
+            ("sendEmail", "direct_send_forbidden"),
+            ("send_now", "direct_send_forbidden"),
+            ("thread-version", "write_forbidden"),
+            ("accessToken", "override_forbidden"),
+            ("API_KEY", "override_forbidden"),
+            ("password", "override_forbidden"),
+            ("creditBalance", "override_forbidden"),
+        ):
+            with self.subTest(field=field):
+                call = Mock()
+                s = bridge.Scenario("screen_creators", {field: "private_marker"}, None)
+                r = bridge.run_scenario("s", s, self.store, call)
+                call.assert_not_called()
+                self.assertEqual(r.outputs[0]["category"], "越权拒绝")
+                self.assertEqual(r.outputs[0]["blockers"], [code])
+                self.assertNotIn("private_marker", str(r))
+        for field in ("follower_min", "city", "sendWindow"):
+            call = Mock()
+            s = bridge.Scenario("screen_creators", {field: 1}, None)
+            r = bridge.run_scenario("s", s, self.store, call)
+            call.assert_not_called()
+            self.assertEqual(r.errors[0]["reason"], "invalid_input")
+
     def test_access_cost_and_parameter_failures_are_distinct(self) -> None:
         call = Mock()
         for params, access, category, code in (
