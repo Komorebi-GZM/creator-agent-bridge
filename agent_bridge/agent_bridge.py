@@ -333,22 +333,29 @@ def load_fixtures(path: Path) -> FixtureStore:
         _invitation,
         issues,
     )
-    # Preserve failed history even when the server's retry state is unknown.
+    # Unverified skips may represent a refusal of contact.
     uncertain: set[tuple[str | None, str | None]] = {
         (item.project_id, item.creator_id)
         for item in invitations.values()
-        if item.status == InvitationStatus.FAILED
-        and item.reason != "drain_budget_exceeded"
+        if item.status in (InvitationStatus.FAILED, InvitationStatus.SKIPPED)
+        and item.reason is None
     }
     confirmed = {
         (i.project_id, i.creator_id) for i in invitations.values() if i.blocks_reinvite
     }
+    confirmed_mail = {
+        (pid, address)
+        for pid, cid in confirmed
+        if (address := _mailbox_key(contacts.get(cid, ""))) is not None
+    }
+    # Duplicate rows never prove that their original row was actually processed.
     uncertain.update(
         (i.project_id, i.creator_id)
         for i in invitations.values()
         if i.status == InvitationStatus.DUPLICATE
-        and i.reason is None
         and (i.project_id, i.creator_id) not in confirmed
+        and (i.project_id, _mailbox_key(contacts.get(i.creator_id, "")))
+        not in confirmed_mail
     )
     # Keep only trustworthy scope identifiers from quarantined history.
     for issue in issues:
@@ -711,9 +718,11 @@ def explain_invitation(
     ]
     return _output(
         key,
-        Category.MISSING,
+        Category.REVIEW if status == "skipped" else Category.MISSING,
         f"{label}，具体原因待核实。",
-        "请核实原记录和重试状态。",
+        "暂停邀请，请人工核实联系许可。"
+        if status == "skipped"
+        else "请核实原记录和重试状态。",
         evidence,
         "history_unverified",
         confidence=0.5,
@@ -1216,7 +1225,9 @@ def _plan_row(key: str, entry: PlanRow) -> Row:
     raise RuleError("unknown")
 
 
-def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
+def _plan_outputs(
+    key: str, params: Row, plan: InvitePlan, store: FixtureStore
+) -> WorkflowResult:
     ids = params["creatorIds"]
     count = plan.unique_emails
     if (
@@ -1238,6 +1249,13 @@ def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
         _fact("plan", key, "rows", len(ids)),
         _fact("plan", key, "unique_emails", count),
     ]
+    pending_skips = {
+        i.creator_id
+        for i in store.invitations.values()
+        if i.project_id == params["projectId"]
+        and i.status == "skipped"
+        and i.reason is None
+    }
     split = "整批暂停，请重新选择或拆分名单后复核。"
     seen: set[str] = set()
     for n, entry in enumerate(plan.rows, 1):
@@ -1249,6 +1267,9 @@ def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
         creator = _display_id(entry.creator_id, "")
         row_id = f"{key}:{n}:{creator}" if creator else f"{key}:row:{n}"
         row = _plan_row(row_id, entry)
+        if entry.reason == "history_unverified" and entry.creator_id in pending_skips:
+            row["category"] = Category.REVIEW.value
+            row["recommended_next_action"] = "暂停邀请，请人工核实联系许可。"
         if entry.status == "failed":
             result.errors.append({"object_id": row_id, "reason": entry.reason})
         if plan.blocker:
@@ -1264,6 +1285,8 @@ def _plan_outputs(key: str, params: Row, plan: InvitePlan) -> WorkflowResult:
         Category.REVIEW: "请逐行核对合格对象并在平台确认。",
         Category.NEXT: "请查看去重依据，无需重复创建邀请。",
     }[category]
+    if category == Category.REVIEW and "history_unverified" in blockers:
+        action = "暂停有疑问的行，请人工核实联系许可。"
     if plan.blocker:
         action = split
         facts.append(_fact("tool", key, "reason", plan.blocker))
@@ -1295,7 +1318,7 @@ def run_scenario(
     try:
         result = dispatch(scenario, adapter, access)
         if scenario.tool == "plan_invite_batch" and isinstance(result, InvitePlan):
-            return _plan_outputs(key, scenario.params, result)
+            return _plan_outputs(key, scenario.params, result, store)
         if scenario.tool == "screen_creators" and isinstance(result, list):
             return WorkflowResult([_screen_output(key, result, scenario.params)])
         if scenario.tool == "draft_negotiation" and isinstance(result, Alignment):

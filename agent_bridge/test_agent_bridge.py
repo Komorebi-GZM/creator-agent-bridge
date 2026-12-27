@@ -270,10 +270,7 @@ class FixtureTests(unittest.TestCase):
                     store = self.load()
                     self.assertIn("i", store.invitations)
                     self.assertIsNone(store.invitations["i"].reason)
-                    self.assertEqual(
-                        ("p", "c") in store.uncertain_history,
-                        status in ("failed", "duplicate"),
-                    )
+                    self.assertIn(("p", "c"), store.uncertain_history)
                     row = bridge.run_workflow(store).outputs[0]
                     self.assertEqual(row["confidence"], 0.5)
                     self.assertEqual([f["value"] for f in row["evidence"]], [status])
@@ -1141,6 +1138,143 @@ class InvitationTests(unittest.TestCase):
                     self.assertEqual(plan.rows[0].reason, "already_invited")
                     self.assertEqual(plan.unique_emails, 0)
 
+    def test_skip_review_unknown_reasons_require_human_verification(self) -> None:
+        for reason in (
+            None,
+            "",
+            "  ",
+            "opted_out",
+            "DO_NOT_CONTACT",
+            "blacklisted",
+            "No_Email",
+            "Opted_Out",
+        ):
+            row = {
+                "invitationId": "h",
+                "projectId": "p",
+                "creatorId": "0",
+                "status": "skipped",
+            }
+            if reason is not None:
+                row["reason"] = reason
+            ctx = self.generated_context(2, history=[row])
+            with self.subTest(reason=reason):
+                self.assertIn(("p", "0"), ctx.store.uncertain_history)
+                plan = bridge.plan_invite_batch(["0", "1"], ctx)
+                self.assertEqual(
+                    [(r.status, r.reason) for r in plan.rows],
+                    [("failed", "history_unverified"), ("eligible", None)],
+                )
+                self.assertEqual(plan.unique_emails, 1)
+                self.assertEqual(
+                    bridge.plan_invite_batch(
+                        ["0"], bridge.InviteContext(ctx.store, "other")
+                    ).unique_emails,
+                    1,
+                )
+                history = bridge.explain_invitation("h", ctx.store.invitations["h"])
+                scenario = bridge.Scenario(
+                    "plan_invite_batch", {"projectId": "p", "creatorIds": ["0"]}, None
+                )
+                result = bridge.run_scenario("s", scenario, ctx.store)
+                self.assertEqual(len(result.outputs), 2)
+                for output in [history, *result.outputs]:
+                    self.assertEqual(output["category"], "需人确认")
+                    self.assertEqual(output["blockers"], ["history_unverified"])
+                    self.assertIn("核实", output["recommended_next_action"])
+                    self.assertNotIn("opted_out", repr(output).lower())
+
+    def test_skip_review_only_recognizes_verified_non_delivery_reasons(self) -> None:
+        for reason in ("no_email", "project_expired", "PROJECT_EXPIRED"):
+            with self.subTest(reason=reason):
+                ctx = self.generated_context(
+                    1,
+                    history=[
+                        {
+                            "invitationId": "h",
+                            "projectId": "p",
+                            "creatorId": "0",
+                            "status": "skipped",
+                            "reason": reason,
+                        }
+                    ],
+                )
+                plan = bridge.plan_invite_batch(["0"], ctx)
+                self.assertEqual(plan.can_confirm, reason != "PROJECT_EXPIRED")
+
+    def test_orphan_duplicate_cannot_authorize_a_new_invitation(self) -> None:
+        for reason in ("duplicate_email", "duplicate_in_request"):
+            entry = {
+                "invitationId": "a",
+                "projectId": "p",
+                "creatorId": "0",
+                "status": "duplicate",
+                "reason": reason,
+            }
+            for other in (
+                [],
+                [{**entry, "invitationId": "b"}],
+                [
+                    {
+                        "invitationId": "b",
+                        "projectId": "other",
+                        "creatorId": "0",
+                        "status": "sent",
+                    }
+                ],
+                [
+                    {
+                        "invitationId": "b",
+                        "projectId": "p",
+                        "creatorId": "1",
+                        "status": "queued",
+                    }
+                ],
+            ):
+                with self.subTest(reason=reason, other=other):
+                    ctx = self.generated_context(3, history=[entry, *other])
+                    plan = bridge.plan_invite_batch(["0", "2"], ctx)
+                    self.assertIn(("p", "0"), ctx.store.uncertain_history)
+                    self.assertEqual(
+                        [(r.status, r.reason) for r in plan.rows],
+                        [("failed", "history_unverified"), ("eligible", None)],
+                    )
+                    self.assertEqual(plan.unique_emails, 1)
+
+    def test_orphan_duplicate_requires_independent_evidence_not_input_order(
+        self,
+    ) -> None:
+        entry = {
+            "invitationId": "a",
+            "projectId": "p",
+            "creatorId": "0",
+            "status": "duplicate",
+            "reason": "duplicate_email",
+        }
+        for status, reason in (
+            ("sent", None),
+            ("queued", None),
+            ("failed", "drain_budget_exceeded"),
+        ):
+            first: bridge.Row = {
+                "invitationId": "b",
+                "projectId": "p",
+                "creatorId": "1",
+                "status": status,
+                "reason": reason,
+            }
+            for records in ([entry, first], [first, entry], [entry]):
+                with self.subTest(status=status, records=records):
+                    ctx = self.generated_context(2, history=records, share_last=True)
+                    plan = bridge.plan_invite_batch(["0"], ctx)
+                    self.assertEqual(
+                        plan.rows[0].reason,
+                        "already_invited"
+                        if len(records) == 2
+                        else "history_unverified",
+                    )
+                    self.assertFalse(plan.can_confirm)
+
     def test_known_batch_duplicates_and_skips_do_not_reserve_a_contact(self) -> None:
         for state, reason in (
             ("duplicate", "duplicate_email"),
@@ -1157,14 +1291,12 @@ class InvitationTests(unittest.TestCase):
                 }
             ]
             with self.subTest(reason=reason):
-                self.assertEqual(
-                    bridge.plan_invite_batch(
-                        ["0"], self.generated_context(1, history=history)
-                    )
-                    .rows[0]
-                    .status,
-                    "eligible",
+                plan = bridge.plan_invite_batch(
+                    ["0", "1"], self.generated_context(2, history=history)
                 )
+                self.assertEqual(plan.rows[0].reason, "history_unverified")
+                self.assertEqual(plan.rows[1].status, "eligible")
+                self.assertEqual(plan.unique_emails, 1)
 
     def test_failed_history_needs_known_retry_state_before_replanning(self) -> None:
         base = {"projectId": "p", "status": "failed"}
@@ -1298,7 +1430,9 @@ class HistoryTests(unittest.TestCase):
                 )
                 row = bridge.explain_invitation("i", item)
                 self.assertEqual(row["confidence"], 0.5)
-                self.assertEqual(row["category"], "需补信息")
+                self.assertEqual(
+                    row["category"], "需人确认" if status == "skipped" else "需补信息"
+                )
                 self.assertEqual(len(row["evidence"]), 1)
                 self.assertNotIn("untrusted_detail", str(row))
 
