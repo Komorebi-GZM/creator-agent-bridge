@@ -252,9 +252,16 @@ def _timestamp(value: object) -> datetime:
     return instant
 
 
+def _reject_json_constant(_: str) -> NoReturn:
+    # Python accepts NaN and infinities by default, unlike standard JSON.
+    raise ValueError("invalid_json")
+
+
 def load_fixtures(path: Path) -> FixtureStore:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(
+            path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant
+        )
     except (ValueError, RecursionError):
         raise FixtureError("invalid_json") from None
     if not isinstance(raw, dict) or not isinstance(raw.get("metadata"), dict):
@@ -895,7 +902,7 @@ def dispatch(
             )
         if 200 <= status < 300 and isinstance(result.raw_body, str):
             try:
-                json.loads(result.raw_body)
+                json.loads(result.raw_body, parse_constant=_reject_json_constant)
             except (ValueError, RecursionError):
                 raise RuleError("invalid_json") from None
         # Fault fixtures never supply a successful domain result.

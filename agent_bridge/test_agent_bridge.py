@@ -54,6 +54,17 @@ class FixtureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^missing_field$"):
             self.load()
 
+    def test_nonstandard_numeric_constants_make_the_file_invalid_json(self) -> None:
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                self.data["metadata"]["note"] = constant
+                self.path.write_text(
+                    json.dumps(self.data).replace(json.dumps(constant), constant)
+                )
+                with self.assertRaisesRegex(bridge.FixtureError, "^invalid_json$"):
+                    bridge.load_fixtures(self.path)
+                self.assertEqual(self.load().reference_time.year, 2026)
+
     def test_malformed_file_does_not_expose_raw_json(self) -> None:
         self.path.write_text('{"private":"untrusted",', encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "^invalid_json$"):
@@ -1598,6 +1609,25 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("@", repr(result))
         self.assertNotIn("3200", repr(result))
         self.assertNotIn('{"creators":', repr(result))
+
+    def test_nonstandard_response_numbers_only_stop_the_current_scenario(self) -> None:
+        self.store.scenarios.clear()
+        for n, token in enumerate(("NaN", "Infinity", "-Infinity")):
+            response = bridge.MockResponse(
+                200, None, '{"private_marker":' + token + "}"
+            )
+            self.store.scenarios[str(n)] = bridge.Scenario(
+                "screen_creators", {}, response
+            )
+        self.store.scenarios["good"] = bridge.Scenario("screen_creators", {}, None)
+        result = bridge.run_workflow(self.store)
+        self.assertEqual(
+            result.errors[-3:],
+            [{"object_id": str(n), "reason": "invalid_json"} for n in range(3)],
+        )
+        good = next(row for row in result.outputs if row["object_id"] == "good")
+        self.assertEqual(good["category"], "可推进")
+        self.assertNotIn("private_marker", repr(result))
 
     def test_injected_adapter_is_used_even_after_a_failure(self) -> None:
         self.store.scenarios.clear()
