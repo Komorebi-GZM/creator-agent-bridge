@@ -1258,6 +1258,31 @@ class HistoryTests(unittest.TestCase):
                 self.assertNotIn("原邀请", summary)
                 self.assertNotIn("已送达", summary)
 
+    def test_batch_reports_repeated_and_missing_members_separately(self) -> None:
+        for members, duplicate, missing in [
+            (["i4", "i4"], True, False),
+            (["i4", "absent"], False, True),
+            (["i4", "i4", "absent"], True, True),
+            (["i4", "absent", "absent"], True, True),
+        ]:
+            with self.subTest(members=members):
+                row = bridge.summarize_invitations("b", members, self.store)
+                self.assertEqual(row["category"], "需补信息")
+                self.assertEqual(row["blockers"], ["invalid_batch"])
+                self.assertEqual(row["confidence"], 0.5)
+                self.assertEqual([f["object_id"] for f in row["evidence"]], ["i4"])
+                self.assertEqual("重复" in row["conclusion"], duplicate)
+                self.assertEqual("缺失" in row["conclusion"], missing)
+                self.assertNotIn("全部已发送", row["conclusion"])
+
+    def test_batch_without_known_records_only_requests_verification(self) -> None:
+        row = bridge.summarize_invitations("b", ["absent", "absent"], self.store)
+        self.assertEqual(row["confidence"], 0)
+        self.assertEqual(row["evidence"], [])
+        self.assertNotIn("已发送", row["conclusion"])
+        self.assertIn("重复", row["recommended_next_action"])
+        self.assertIn("缺失", row["recommended_next_action"])
+
     def test_incomplete_or_unrelated_history_cannot_prove_batch_success(self) -> None:
         for members in ([], ["unknown"], ["i4", "i7"]):
             row = bridge.summarize_invitations("batch", members, self.store)

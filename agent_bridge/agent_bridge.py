@@ -707,13 +707,20 @@ def summarize_invitations(
 ) -> Row:
     """Only summarize a batch explicitly identified by the platform."""
     batch_id = _display_id(batch_id, "batch:1")
-    records = {k: store.invitations[k] for k in members if k in store.invitations}
+    unique = dict.fromkeys(members)
+    records = {k: store.invitations[k] for k in unique if k in store.invitations}
+    problems = []
+    if len(unique) < len(members):
+        problems.append("成员标识重复")
+    if len(records) < len(unique):
+        problems.append("邀请记录缺失")
+    issue = "、".join(problems)
     if len({i.project_id for i in records.values()}) != 1:
         return _output(
             batch_id,
             Category.MISSING,
             "",
-            "请核对批次成员与项目。",
+            f"请核对{issue}的情况及所属项目。" if issue else "请核对批次成员与项目。",
             [],
             "invalid_batch",
         )
@@ -727,8 +734,8 @@ def summarize_invitations(
     category = _priority(rows)
     actions = list(dict.fromkeys(row["recommended_next_action"] for row in rows))
     counts = Counter(i.status.value for i in records.values())
-    if len(records) != len(members):
-        conclusion = "批次明细不完整，无法核实全部发送状态。"
+    if issue:
+        conclusion = f"{issue}，无法核实全部发送状态。"
         category = Category.MISSING
         blockers.append("invalid_batch")
         actions.insert(0, "请核对批次成员。")
@@ -761,9 +768,7 @@ def summarize_invitations(
         "".join(actions),
         facts,
         *blockers,
-        confidence=0.5
-        if len(records) != len(members)
-        else min(r["confidence"] for r in rows),
+        confidence=0.5 if issue else min(r["confidence"] for r in rows),
     )
 
 
