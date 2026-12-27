@@ -1,7 +1,7 @@
 # 独立验收计划与 Python 3.12 黑盒运行方案
 
 > **适用分支**：`qa/adversarial-acceptance`  
-> **最高依据**：[技术实习生笔试题 · 品牌达人合作平台 Agent 接入.md](../problems/技术实习生笔试题%20·%20品牌达人合作平台%20Agent%20接入.md)  
+> **最高依据**：《技术实习生笔试题 · 品牌达人合作平台 Agent 接入》（原题文档不随公开答卷分发）  
 > **联动文档**：[requirements-matrix.md](./requirements-matrix.md) · [adversarial-cases.md](./adversarial-cases.md) · [ambiguities-and-scoring-risks.md](./ambiguities-and-scoring-risks.md)
 
 ---
@@ -119,26 +119,25 @@
 
 ## 5. Python 3.12 黑盒验收环境与运行方案
 
-### 5.1 本机环境实测基线（只读探测结果）
-- **操作系统**：`macOS 27.3.1`（`aarch64-apple-darwin`）
-- **Git**：`2.54.0 (Apple Git-157)`
-- **环境风险提示**：本机默认 `python3` 指向 `/Users/komorebi/miniforge3/bin/python3`（**Python 3.14.5**），直接执行 `python3` 会偏离项目确定的 **Python 3.12** 目标版本。
-- **本机已有、无需全局安装的 Python 3.12 运行时**：
-  1. **首选**：`uv 0.11.26` 已内置管理 CPython `3.12.13`：`/Users/komorebi/.local/share/uv/python/cpython-3.12-macos-aarch64-none/bin/python3.12`
-  2. **备选**：现有 Conda 环境 `py312`：`/Users/komorebi/miniforge3/envs/py312/bin/python`（Python `3.12.13`）
+### 5.1 验收环境基线要求
+- **操作系统**：macOS / Linux（隔离临时目录 `mktemp -d`）
+- **环境风险提示**：若系统默认 `python3` 非 Python 3.12（例如更高或更低主版本），须显式指定 `python3.12` 可执行文件路径，避免偏离目标版本。
+- **推荐运行时**：
+  1. **首选**：通过 `uv` 或系统安装的 CPython `3.12.13`（示例变量 `PY312_BIN="$(command -v python3.12)"`），配合 `-I -S -B` 隔离标准库模式执行研发单测与 CLI。
+  2. **备选**：独立虚拟环境中的 Python `3.12.x`（仅用于 Schema 校验等可选 QA 工具依赖）。
 
 ### 5.2 隔离黑盒验收标准操作流程（SOP）
 
-> 严禁在研发方目录直接执行写操作，严禁安装全局包。每轮验收都在全新临时目录中运行，并将全部原始输出落盘至 `qa/evidence/<short-sha>-round-<N>/`。
+> 严禁在研发方目录直接执行写操作，严禁安装全局包。每轮验收都在全新临时目录中运行，并将全部脱敏输出落盘至 `qa/evidence/<short-sha>-round-<N>/`。
 
 ```bash
-# 1. 设置变量（由研发方交付时填入真实值）
+# 1. 设置变量（由验收执行时填入实际只读路径）
 export CANDIDATE_REPO="/path/to/candidate/repo"   # 只读输入源，绝不修改
 export TARGET_SHA="<full-or-short-commit-sha>"
 export ROUND_ID="<short-sha>-round-01"
-export QA_ROOT="/Users/komorebi/orca/workspaces/实习笔试题目/medusa"
+export QA_ROOT="<path/to/qa-workspace>"
 export EVIDENCE_DIR="${QA_ROOT}/qa/evidence/${ROUND_ID}"
-export PY312_BIN="/Users/komorebi/.local/share/uv/python/cpython-3.12-macos-aarch64-none/bin/python3.12"
+export PY312_BIN="$(command -v python3.12)"
 
 mkdir -p "${EVIDENCE_DIR}"
 

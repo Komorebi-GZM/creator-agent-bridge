@@ -2,7 +2,7 @@
 2026-12-27T01:50:31Z
 Python 3.12.13
 === ZIP SHA-256 CHECK ===
-a0ddb49a8f758369de1f4c09e2af25968f074965f7981f5a405eea5ddc66a5c4  /Users/komorebi/projects/实习笔试题目/evidence/acceptance/f17bc13099fa8eaa126edfad4a17ff2eab18b1f3.zip
+a0ddb49a8f758369de1f4c09e2af25968f074965f7981f5a405eea5ddc66a5c4  <frozen-snapshots>/f17bc13099fa8eaa126edfad4a17ff2eab18b1f3.zip
 Expected: a0ddb49a8f758369de1f4c09e2af25968f074965f7981f5a405eea5ddc66a5c4
 File Name                                             Modified             Size
 .gitignore                                     2026-12-27 09:44:44          340

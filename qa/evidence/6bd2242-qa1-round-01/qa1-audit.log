@@ -1,7 +1,7 @@
 === QA-1 SNAPSHOT VERIFICATION ===
 2026-12-26T17:01:12Z
 Python 3.12.13
-cbb161bd746e354efaa5e2836803ce96fae3dcde8ad0a6d38eaaf2c2c7a1d101  /Users/komorebi/projects/实习笔试题目/evidence/acceptance/6bd22421bf8cf45362d5ed4b2543d70e40fea150.zip
+cbb161bd746e354efaa5e2836803ce96fae3dcde8ad0a6d38eaaf2c2c7a1d101  <frozen-snapshots>/6bd22421bf8cf45362d5ed4b2543d70e40fea150.zip
 File Name                                             Modified             Size
 .gitignore                                     2026-12-26 23:46:54          340
 answer.md                                      2026-12-26 23:46:54        19440
