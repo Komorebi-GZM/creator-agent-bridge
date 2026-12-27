@@ -328,37 +328,35 @@
 
 ## 第四题　接入与值班交接
 
-[本地运行](agent_bridge/README.md)用 Python 3.12 读虚构 UTF-8 JSON。`--fixtures` 须配 `--output-dir`，默认生成两套[报告](report.md)和[日志](errors.log)。每场景最多调用一次。以下为接入设计，尚未部署。
+**契约与配置**　本地用 Python 3.12 读虚构 UTF-8 JSON，`--fixtures` 须配 `--output-dir`，默认输出两套[报告](report.md)与[日志](errors.log)，每场景至多调一次工具（见 [README](agent_bridge/README.md)）。接入后共用第二题三工具，输入 `tool_name`/`params`，按对象返回脱敏 `agent_output`。地址、超时、鉴权与脱敏由可信网关配置，当前尚未生产部署。
 
-两端共用第二题三工具，传 `tool_name` 和 `params`，按对象返回脱敏 `agent_output`。平台鉴权、核归属，网关过滤敏感头和错误正文。会话凭据与服务端密钥留在可信端，进入 Agent 日志可能被重放、冒用。字段示意如下。
+**凭据隔离**　会话凭据与服务端密钥严禁留存 Agent 侧：一旦进入上下文或日志，可能被提示注入套出、重放冒用或引发越权计费，且无法由服务端统一校验归属与审计。
+
+**接入骨架**（仅结构字段，零凭据；Skill 引导补问核证，MCP 客户端许可不能替代平台授权）
 
 ```text
 Claude Code  SKILL.md {name, description, allowed-tools(可选)}
-MCP          mcpServers.brand {type: http, url}
-             tools[] {name, description, inputSchema}
-n8n          HTTP Request {method: POST, url, jsonBody, options.timeout}
-             options.response.response {responseFormat: text,
-                                        fullResponse: true, neverError: true}
-             retryOnFail: false, onError: continueErrorOutput
+MCP          mcpServers.brand {type: http, url} ; tools[] {name, description, inputSchema}
+n8n          HTTP Request {method: POST, url, jsonBody, options.timeout, retryOnFail: false,
+             onError: continueErrorOutput, options.response.response {responseFormat: text,
+             fullResponse: true, neverError: true}} -> Switch(statusCode) / Wait(Retry-After)
 ```
 
-[Skill](https://code.claude.com/docs/en/skills) 引导补问和核证，[MCP](https://code.claude.com/docs/en/mcp) 客户端许可不能代替平台授权。[HTTP Request](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/) 固定地址，取[响应头与状态码](https://github.com/n8n-io/n8n/blob/9afb6e50e2a942f10a6cd2a9fb1f402a9c0e50fd/packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts#L1109-L1127)。[Switch](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.switch/) 按 `statusCode` 分流，仅对 2xx 解析正文并校验契约。超时走[错误输出](https://docs.n8n.io/workflows/components/nodes/)，与未知状态、坏响应一并转技术排查，只报关联号和安全原因码。
+**重试、升级与责任划分**
+- **调用方**　仅 2xx 解析正文并校验契约；`429` 按 `Retry-After` 退避（n8n 用 Wait），原授权有效且可安全重放时至多补试一次，秒数无效或再限流转人工；`401` 引导重认证，`403` 停用并请管理员核权；超时/未知状态/坏响应走错误输出转技术排查，仅报关联号与原因码。
+- **投递服务**　每 15 秒最多认领 5 条，30 秒预算耗尽记 `failed/drain_budget_exceeded`，由服务端下轮自动重试，调用方绝不重建邀请；缺证据或状态冲突交运营核实。
+- **平台授权人（必经人审）**　付费查询/提取邮箱先获成本授权（二.1，保守假设）；单封及批量外发（二.2）；还价、接受、拒绝、确认报价（二.3）；登记视频、改成本/标签、隐藏、刷新、加标签（二.4），均由人确认且平台核验归属后执行。
 
-- **调用方**　429 从 `headers` 取 `Retry-After`，至少等待指定秒数（n8n 用 [Wait](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/)）。仅在原授权有效且可安全重放时补试一次。秒数无效、条件不足或再限流转人工。401 请用户重新认证，403 停止并请管理员核权。
-- **投递服务**　每 15 秒最多认领 5 条。30 秒预算耗尽，已认领未投递行记 `failed/drain_budget_exceeded`，服务端下轮重试。调用方不重建邀请。缺证据或状态冲突交运营核实。
-- **平台授权人**　付费查询或提取邮箱先获成本授权（二.1，保守假设）。单封及批量外发（二.2）、还价、接受、拒绝、确认报价（二.3）、登记视频、改成本或标签、隐藏、刷新、加标签（二.4）等写入均由人确认，平台复核归属后执行。
+**研发自查（虚构样例，`49f7e10`）**
+1. 跑 `python3.12 -I -S -m unittest discover -s agent_bridge -p 'test_*.py' -v`，166 项通过；CLI 产出 33 条结论、5 条异常。
+2. 两独立目录分跑默认与 `--fixtures`，`cmp` 比对及与两套仓库副本均逐字节一致。
+3. 核 `errors.log`：缺字段、429（15s）、401、403、非法 JSON 均隔离；后续 `quote-ready` 仍生成草稿。
+4. 核 `spring-list`（9 行、3 个有效邮箱，第 4 行缺邮箱已跳过）与 `i5`（保留失败并提示服务端重试）。
+5. 复跑敏感标识与上游错误体测试，报告和日志零回显。
 
-### 研发自查 · 虚构样例，实测版本 `49f7e10`
+**自查自修**　`3cf4e34` 截断输入退出 1 却残留旧成功报告（现象）→排查加载入口发现异常在写文件前中断（排查）→易误导运营（结论）→`d2c975f` 捕获异常，目录可写时重写失败报告与脱敏日志（修改）→7 个子例全过且恢复输入结果一致（验证）。
 
-1. 按 README 运行 `unittest discover` 隔离单测，166 项通过。运行 CLI 得到 33 条结论、5 条异常。
-2. 两个新目录独立运行，用 `cmp` 比对报告和日志，再与仓库两处副本逐一比对，字节一致。
-3. 逐行解析日志，核到缺字段、429（15 秒）、401、403、非法 JSON。后续 `quote-ready` 仍有待审草稿。
-4. 查 `spring-list` 的 9 行计划，去重后 3 个有效邮箱。第 4 行缺邮箱，已跳过。
-5. 对照原记录 `i5`，报告保留本轮失败并提示服务端重试。复跑敏感标识测试，结论与错误均未回显。
-
-**自修**　`3cf4e34` 成功运行后截断输入，退出 1 却留下旧成功报告。排查加载路径发现异常在写文件前中断，易误导运营。`d2c975f` 捕获异常，目录可写时刷新失败报告和脱敏日志。7 个子例由失败转为通过，恢复输入后结果一致。
-
-**上线演练 · 给负责人**　10:05 大量记录误报「永久失败」，初判状态映射有误。本轮投递预算耗尽，待服务端下轮重试，不能认定已送达。请暂停提示并通知运营勿补发。我会查队列、回滚错误映射、复核重试，10:30 回报影响和结果。
+**上线演练·给负责人**　10:05 发现大量记录误报「永久失败」，初判状态映射错误。实际为投递预算耗尽，待服务端下轮重试，既非永久失败也未送达。请先暂停提示并通知运营勿补发；我立即查队列、回滚错误映射并复核重试，10:30 回报影响与结果。
 
 ## 加分题　让运营开会前拿到一份能审核的邀请计划
 
