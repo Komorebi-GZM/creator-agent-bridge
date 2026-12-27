@@ -1261,6 +1261,20 @@ class ToolTests(unittest.TestCase):
                 )
         self.assertEqual(self.calls, [])
 
+    def test_oversize_list_is_rejected_before_examining_recipients(self) -> None:
+        class Oversize(list[str]):
+            def __iter__(self) -> Any:
+                raise AssertionError("oversize input should not be scanned")
+
+        ids = Oversize(["a"] * 1000 + ["user@example.invalid"])
+        s = bridge.Scenario(
+            "plan_invite_batch", {"projectId": "p", "creatorIds": ids}, None
+        )
+        r = bridge.run_scenario("limit", s, self.store, self.record)
+        self.assertEqual(r.outputs[0]["blockers"], ["row_limit"])
+        self.assertEqual(self.calls, [])
+        self.assertNotIn("@", repr(r))
+
     def test_access_and_paid_search_are_trusted_preconditions(self) -> None:
         screen = self.store.scenarios["default"]
         for access, reason in (
@@ -1400,6 +1414,8 @@ class WorkflowTests(unittest.TestCase):
     def test_aliases_are_forbidden_without_relaxing_valid_parameter_names(self) -> None:
         for field, code in (
             ("CUSTOM-EMAIL", "custom_recipient_forbidden"),
+            ("overrideEmail", "custom_recipient_forbidden"),
+            ("sessionToken", "override_forbidden"),
             ("recipient_email", "custom_recipient_forbidden"),
             ("sendEmail", "direct_send_forbidden"),
             ("send_now", "direct_send_forbidden"),
@@ -1732,6 +1748,26 @@ class WorkflowTests(unittest.TestCase):
             {"object_id": "spring-list:6:c05", "reason": "history_unverified"},
             result.errors,
         )
+
+    def test_cloud_and_chat_identifiers_use_locators_across_outputs(self) -> None:
+        cloud = "AKIA" + "Q" * 16
+        chat = "xoxb" + "-1234567890-private_marker"
+        for key in (cloud, chat):
+            self.store.creators[key] = {
+                "creatorId": key,
+                "platform": "TikTok",
+                "hasContact": True,
+            }
+        self.store.scenarios[chat] = bridge.Scenario("draft_negotiation", {}, None)
+        self.store.invitations[cloud] = self.store.invitations["i1"]
+        r = bridge.run_workflow(self.store)
+        for key in (cloud, chat):
+            self.assertNotIn(key, repr(r))
+            self.assertNotIn(key, bridge.render_report(r))
+            self.assertNotIn(key, bridge.render_errors(r))
+        default = next(o for o in r.outputs if o["object_id"] == "default")
+        self.assertIn("candidate:4、candidate:5", default["conclusion"])
+        self.assertEqual(r.errors[-1]["object_id"], "scenario:13")
 
     def test_credential_like_identifiers_are_not_copied_to_conclusions_or_errors(
         self,

@@ -624,7 +624,8 @@ def _display_id(value: str, fallback: str) -> str:
         return fallback
     if re.search(
         r"(?:^|[_.-])(?:session(?:id)?|token|secret|password|bearer|cookie|"
-        r"api[-_]?key|access[-_]?token|authorization|sk|gh[pousr])(?:[_.-]|$)",
+        r"api[-_]?key|access[-_]?token|authorization|sk|gh[pousr]|"
+        r"(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs])(?:[_.-]|$)",
         value,
         re.IGNORECASE,
     ):
@@ -755,6 +756,7 @@ def _policy_blocks(params: Row) -> list[str]:
         "recipientemail",
         "recipientemails",
         "customemail",
+        "overrideemail",
         "customrecipient",
         "toemail",
         "to",
@@ -802,6 +804,7 @@ def _policy_blocks(params: Row) -> list[str]:
         "credentials",
         "apikey",
         "accesstoken",
+        "sessiontoken",
         "password",
         "creditbalance",
         "session",
