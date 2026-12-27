@@ -856,6 +856,39 @@ class InvitationTests(unittest.TestCase):
                 self.assertEqual(plan.blocker, "email_limit" if n == 201 else None)
                 self.assertEqual(plan.rows[-1].status, "eligible")
 
+    def test_invalid_addresses_do_not_push_a_batch_over_the_limit(self) -> None:
+        context = self.generated_context(201)
+        ids = [str(i) for i in range(201)]
+        for address in (
+            "a..b@example.invalid",
+            "a.@example.invalid",
+            ".a@example.invalid",
+            "a,b@example.invalid",
+            "<a@example.invalid>",
+            "a@-example.invalid",
+            "a@example-.invalid",
+            "a@bad_domain.invalid",
+            "a@b..invalid",
+            "a@example.invalid,b@example.invalid",
+            '"a"@example.invalid',
+            "姓名@example.invalid",
+            "a@example.中文",
+            "a\x00b@example.invalid",
+            "a" * 65 + "@example.invalid",
+            "a@" + "x" * 64 + ".invalid",
+        ):
+            with self.subTest(address=address):
+                context.store._contacts["200"] = address
+                plan = bridge.plan_invite_batch(ids, context)
+                self.assertEqual(plan.rows[-1].reason, "no_email")
+                self.assertEqual(plan.unique_emails, 200)
+                self.assertTrue(plan.can_confirm)
+        context.store._contacts["200"] = "  Box.0+tag@Sub-Domain.EXAMPLE.INVALID "
+        self.assertEqual(
+            context.store.email_key("200"), "Box.0+tag@sub-domain.example.invalid"
+        )
+        self.assertEqual(bridge.plan_invite_batch(ids, context).blocker, "email_limit")
+
     def test_repeated_mailbox_can_bring_201_rows_inside_limit(self) -> None:
         context = self.generated_context(201, share_last=True)
         plan = bridge.plan_invite_batch([str(i) for i in range(201)], context)

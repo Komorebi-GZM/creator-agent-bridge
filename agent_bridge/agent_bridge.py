@@ -98,9 +98,20 @@ class FixtureStore:
         if self.creators.get(creator_id, {}).get("hasContact") is not True:
             return None
         address = self._contacts.get(creator_id, "").strip()
-        if not re.fullmatch(r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+", address):
+        # Mock only: accept one unquoted ASCII mailbox with a dotted domain.
+        local, _, domain = address.partition("@")
+        if len(address) > 254 or len(local) > 64 or "." not in domain:
             return None
-        local, domain = address.split("@")
+        if not all(
+            re.fullmatch(r"[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+", atom)
+            for atom in local.split(".")
+        ):
+            return None
+        if not all(
+            re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+            for label in domain.split(".")
+        ):
+            return None
         return f"{local}@{domain.lower()}"
 
 
