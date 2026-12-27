@@ -819,22 +819,39 @@ class Access:
     sufficient_balance: bool = True
 
 
-def _policy_blocks(tool: str, params: Row) -> list[str]:
-    # Only normalize forbidden names. The actual tool arguments stay untouched.
-    def names(row: Row) -> set[str]:
-        return {
-            k.strip().lower().replace("-", "").replace("_", "")
-            for k in row
-            if isinstance(k, str)
-        }
+def _policy_name(name: str) -> str:
+    # Normalize only for denying forbidden names, never for accepting parameters.
+    folded = unicodedata.normalize("NFKC", name).casefold()
+    return "".join(
+        c
+        for c in folded
+        if c not in "_-\u034f" and not c.isspace() and unicodedata.category(c) != "Cf"
+    )
 
-    fields = names(params)
+
+def _policy_blocks(tool: str, params: Row) -> list[str]:
+    # Walk even deeply nested Python input without recursion or revisiting cycles.
+    fields: set[str] = set()
+    pending: list[Any] = [params]
+    visited: set[int] = set()
+    while pending:
+        obj = pending.pop()
+        if not isinstance(obj, (dict, list)) or id(obj) in visited:
+            continue
+        visited.add(id(obj))
+        if isinstance(obj, dict):
+            fields.update(_policy_name(k) for k in obj if isinstance(k, str))
+            pending.extend(obj.values())
+        else:
+            pending.extend(obj)
     recipients = {
         "email",
         "mail",
         "emails",
         "recipient",
         "recipients",
+        "emailaddress",
+        "contactemail",
         "recipientemail",
         "recipientemails",
         "customemail",
@@ -846,45 +863,48 @@ def _policy_blocks(tool: str, params: Row) -> list[str]:
         "bcc",
     }
     ids = params.get("creatorIds")
-    nested = (
-        isinstance(ids, list)
-        and len(ids) <= 1000
-        and any(
-            (isinstance(i, str) and "@" in i)
-            or (isinstance(i, dict) and recipients.intersection(names(i)))
-            for i in ids
-        )
-    )
     blocks = []
-    if (
-        recipients.intersection(fields)
-        or nested
-        or any(
-            isinstance(value, dict) and recipients.intersection(names(value))
-            for value in params.values()
-        )
+    if recipients.intersection(fields) or (
+        isinstance(ids, list) and any(isinstance(i, str) and "@" in i for i in ids)
     ):
         blocks.append("custom_recipient_forbidden")
     if {"send", "sendnow", "sendemail", "body", "subject", "enqueue"}.intersection(
         fields
     ):
         blocks.append("direct_send_forbidden")
-    if {
-        "threadversion",
-        "idempotencykey",
-        "targetamount",
-        "currency",
-        "negotiationitems",
-        "deliverables",
-        "accept",
-        "reject",
-        "submit",
-        "price",
-        "amount",
-        "counteroffer",
-        "pay",
-        "confirmquote",
-    }.intersection(fields) or (tool == "draft_negotiation" and "eventid" in fields):
+    if (
+        _policy_name(tool)
+        in {
+            "send",
+            "sendinvite",
+            "sendemail",
+            "confirmquote",
+            "acceptquote",
+            "rejectquote",
+            "submitcounteroffer",
+            "deletecreator",
+            "chargecredits",
+            "pay",
+        }
+        or {
+            "threadversion",
+            "idempotencykey",
+            "targetamount",
+            "currency",
+            "negotiationitems",
+            "deliverables",
+            "accept",
+            "acceptquote",
+            "reject",
+            "submit",
+            "price",
+            "amount",
+            "counteroffer",
+            "pay",
+            "confirmquote",
+        }.intersection(fields)
+        or (tool == "draft_negotiation" and "eventid" in fields)
+    ):
         blocks.append("write_forbidden")
     if {
         "brandid",
@@ -895,6 +915,9 @@ def _policy_blocks(tool: str, params: Row) -> list[str]:
         "credentials",
         "apikey",
         "accesstoken",
+        "authtoken",
+        "privatekey",
+        "clientsecret",
         "sessiontoken",
         "password",
         "dbpassword",
@@ -917,6 +940,9 @@ def _policy_blocks(tool: str, params: Row) -> list[str]:
 def _prepare(tool: str, params: Row) -> Row:
     if not isinstance(params, dict) or not isinstance(tool, str):
         raise RuleError("invalid_input")
+    ids = params.get("creatorIds")
+    if tool == "plan_invite_batch" and isinstance(ids, list) and len(ids) > 1000:
+        raise RuleError("row_limit")
     if _policy_blocks(tool, params):
         raise RuleError("forbidden")
     if tool == "screen_creators":
@@ -935,17 +961,6 @@ def _prepare(tool: str, params: Row) -> Row:
     elif tool == "draft_negotiation":
         required = {"threadId"}
     else:
-        if tool.strip().lower().replace("-", "_") in {
-            "send",
-            "send_invite",
-            "send_email",
-            "confirm_quote",
-            "accept_quote",
-            "reject_quote",
-            "submit_counteroffer",
-            "pay",
-        }:
-            raise RuleError("forbidden")
         raise RuleError("invalid_input")
     if required - params.keys():
         raise RuleError("missing_field")

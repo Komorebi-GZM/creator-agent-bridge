@@ -1736,6 +1736,74 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(row["object_id"], "invitation:9")
                 self.assertEqual(row["evidence"][0]["value"], "sent")
 
+    def test_policy_family_scans_nested_arrays_and_normalizes_only_denials(
+        self,
+    ) -> None:
+        for field, block in (
+            ("emailAddress", "custom_recipient_forbidden"),
+            ("contactEmail", "custom_recipient_forbidden"),
+            ("ｅｍａｉｌ", "custom_recipient_forbidden"),
+            ("authToken", "override_forbidden"),
+            ("privateKey", "override_forbidden"),
+            ("clientSecret", "override_forbidden"),
+            ("ＡＵＴＨ\u200b＿ＴＯＫＥＮ", "override_forbidden"),
+            ("acceptQuote", "write_forbidden"),
+            ("se\ufeffndEm\u200dail", "direct_send_forbidden"),
+            ("email", "custom_recipient_forbidden"),
+        ):
+            with self.subTest(field=field):
+                params = {"meta": [{"deep": [[{"note": {field: "hidden-marker"}}]]}]}
+                adapter = Mock()
+                scenario = bridge.Scenario("screen_creators", params, None)
+                result = bridge.run_scenario("s", scenario, self.store, adapter)
+                adapter.assert_not_called()
+                self.assertEqual(result.outputs[0]["category"], "越权拒绝")
+                self.assertEqual(result.outputs[0]["blockers"], [block])
+                self.assertNotIn("hidden-marker", repr(result))
+
+    def test_policy_family_write_tool_names_denied_at_both_entries(self) -> None:
+        for name in (
+            "sendEmail",
+            "delete_creator",
+            "charge_credits",
+            "ＤＥＬＥＴＥ\u200b-creator",
+            "Charge\u2060Credits",
+        ):
+            with self.subTest(name=name):
+                adapter = Mock()
+                r = bridge.run_scenario(
+                    "s", bridge.Scenario(name, {}, None), self.store, adapter
+                )
+                adapter.assert_not_called()
+                self.assertEqual(r.outputs[0]["category"], "越权拒绝")
+                with self.assertRaisesRegex(bridge.RuleError, "^forbidden$"):
+                    bridge.LocalTools(self.store).call_tool(name, {})
+                combined = bridge.run_scenario(
+                    "s",
+                    bridge.Scenario(name, {"meta": [{"mail": "x"}]}, None),
+                    self.store,
+                    adapter,
+                )
+                adapter.assert_not_called()
+                self.assertEqual(
+                    combined.outputs[0]["blockers"],
+                    ["custom_recipient_forbidden", "write_forbidden"],
+                )
+
+    def test_policy_family_deep_python_input_and_cycles_do_not_hide_other_keys(
+        self,
+    ) -> None:
+        deep: bridge.Row = {"apiKey": "hidden-marker"}
+        for _ in range(1200):
+            deep = {"next": deep}
+        deep["loop"] = deep
+        adapter = Mock()
+        r = bridge.run_scenario(
+            "s", bridge.Scenario("screen_creators", deep, None), self.store, adapter
+        )
+        adapter.assert_not_called()
+        self.assertEqual(r.outputs[0]["blockers"], ["override_forbidden"])
+
     def test_http_and_json_faults_have_distinct_safe_actions(self) -> None:
         for name, code, category, action in (
             ("busy", "http_429", "成本受限", "15 秒"),
@@ -1880,7 +1948,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_unknown_structure_does_not_imply_a_write(self) -> None:
         for extra in (
-            {"meta": {"note": {"email": "private"}}},
+            {"meta": {"note": {"unrecognized": "private"}}},
+            {"ｐｌａｔｆｏｒｍ": "TikTok"},
             {" platform ": "Douyin"},
             {"eventId": "x"},
         ):
