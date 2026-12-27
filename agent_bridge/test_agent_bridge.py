@@ -1939,6 +1939,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("3200", repr(result))
         self.assertNotIn('{"creators":', repr(result))
 
+    def test_duplicate_response_fields_do_not_hide_http_status_or_stop_next_call(
+        self,
+    ) -> None:
+        self.store.scenarios.clear()
+        for status in (200, 201, 401, 403, 429):
+            body = '{"items":[{"private_marker":1,"private_marker":1}]}'
+            response = bridge.MockResponse(status, 15, body)
+            self.store.scenarios[str(status)] = bridge.Scenario(
+                "screen_creators", {}, response
+            )
+        self.store.scenarios["ok"] = bridge.Scenario("screen_creators", {}, None)
+        result = bridge.run_workflow(self.store)
+        self.assertEqual(
+            [e["reason"] for e in result.errors[-5:]],
+            ["invalid_json", "invalid_json", "http_401", "http_403", "http_429"],
+        )
+        self.assertEqual(result.errors[-1]["retry_after"], 15)
+        self.assertNotIn("private_marker", repr(result))
+        self.assertEqual(
+            next(r for r in result.outputs if r["object_id"] == "ok")["category"],
+            "可推进",
+        )
+
     def test_nonstandard_response_numbers_only_stop_the_current_scenario(self) -> None:
         self.store.scenarios.clear()
         for n, token in enumerate(("NaN", "Infinity", "-Infinity")):
@@ -2508,6 +2531,32 @@ class CommandTests(unittest.TestCase):
                     str(self.cwd),
                 ):
                     self.assertNotIn(forbidden, report + log + run.stderr.decode())
+
+    def test_duplicate_json_keys_replace_both_success_reports(self) -> None:
+        baseline = json.dumps(json.loads(SAMPLE.read_bytes()))
+        for original, repeated in (
+            ('"hasContact": true', '"hasContact": false, "hasContact": true'),
+            ('"status": "sent"', '"status":"sent", "status":"skipped"'),
+            ('"status": "sent"', r'"status":"skipped", "\u0073tatus":"sent"'),
+            ('"metadata":', '"metadata":{}, "metadata":'),
+            ('"creators":', '"private_marker":1, "private_marker":1, "creators":'),
+        ):
+            with self.subTest(repeated=repeated):
+                self.sample.write_text(baseline)
+                self.assertEqual(self.invoke().returncode, 0)
+                self.assertIn(original, baseline)
+                self.sample.write_text(baseline.replace(original, repeated, 1))
+                run = self.invoke()
+                self.assertEqual(run.returncode, 1)
+                self.assertNotIn(b"private_marker", run.stderr + run.stdout)
+                for folder in (self.package, self.root):
+                    report = (folder / "report.md").read_text()
+                    self.assertIn("本次运行失败", report)
+                    self.assertNotIn("private_marker", report)
+                    self.assertEqual(
+                        json.loads((folder / "errors.log").read_bytes()),
+                        {"object_id": "fixtures", "reason": "invalid_json"},
+                    )
 
     def test_broken_default_refreshes_both_pairs_and_a_retry_recovers(self) -> None:
         self.sample.write_bytes(b"{")

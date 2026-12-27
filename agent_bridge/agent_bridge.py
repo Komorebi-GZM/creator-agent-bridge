@@ -280,11 +280,22 @@ def _reject_json_constant(_: str) -> NoReturn:
     raise ValueError("invalid_json")
 
 
+def _unique_object(pairs: list[tuple[str, Any]]) -> Row:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("invalid_json")
+    return obj
+
+
+def _parse_json(text: str) -> object:
+    return json.loads(
+        text, parse_constant=_reject_json_constant, object_pairs_hook=_unique_object
+    )
+
+
 def load_fixtures(path: Path) -> FixtureStore:
     try:
-        raw = json.loads(
-            path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant
-        )
+        raw = _parse_json(path.read_text(encoding="utf-8"))
     except (ValueError, RecursionError):
         raise FixtureError("invalid_json") from None
     if not isinstance(raw, dict) or not isinstance(raw.get("metadata"), dict):
@@ -995,7 +1006,7 @@ def dispatch(
             )
         if 200 <= status < 300 and isinstance(result.raw_body, str):
             try:
-                json.loads(result.raw_body, parse_constant=_reject_json_constant)
+                _parse_json(result.raw_body)
             except (ValueError, RecursionError):
                 raise RuleError("invalid_json") from None
         # Fault fixtures never supply a successful domain result.
