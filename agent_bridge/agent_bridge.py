@@ -1153,13 +1153,24 @@ def _failure(key: str, scenario: Scenario, error: RuleError) -> WorkflowResult:
     )
 
 
-def _screen_output(key: str, candidates: list[Row], criteria: Row) -> Row:
+def _screen_output(
+    key: str, candidates: list[Row], criteria: Row, store: FixtureStore
+) -> Row:
     # Validate the whole reply. Dropping or reordering rows would mask a bad adapter.
+    if len(candidates) > len(store.creators):
+        raise RuleError("unknown")
     checked = filter_creators(candidates, criteria)
     if len(checked) != len(candidates):
         raise RuleError("unknown")
     keys = [row["creatorId"] for row in checked]
     if len(set(keys)) != len(keys) or keys != [row["creatorId"] for row in candidates]:
+        raise RuleError("unknown")
+    # A provider may return a projection, but may not invent IDs or alter facts.
+    trusted = [store.creators.get(cid, {}) for cid in keys]
+    if any(
+        any(source.get(field) != value for field, value in row.items())
+        for row, source in zip(checked, trusted, strict=True)
+    ) or keys != [r["creatorId"] for r in filter_creators(trusted, criteria)]:
         raise RuleError("unknown")
     ids = [
         _display_id(value, f"candidate:{rank}") for rank, value in enumerate(keys, 1)
@@ -1333,13 +1344,26 @@ def run_scenario(
     try:
         result = dispatch(scenario, adapter, access)
         if scenario.tool == "plan_invite_batch" and isinstance(result, InvitePlan):
+            if call_tool is not None:
+                # Verify all rows against the same server snapshot, without another call.
+                context = InviteContext(store, scenario.params["projectId"])
+                try:
+                    expected = plan_invite_batch(scenario.params["creatorIds"], context)
+                except RuleError:
+                    raise RuleError("unknown") from None
+                if result != expected:
+                    raise RuleError("unknown")
             return _plan_outputs(key, scenario.params, result, store)
         if scenario.tool == "screen_creators" and isinstance(result, list):
-            return WorkflowResult([_screen_output(key, result, scenario.params)])
+            return WorkflowResult([_screen_output(key, result, scenario.params, store)])
         if scenario.tool == "draft_negotiation" and isinstance(result, Alignment):
-            return WorkflowResult(
-                [_draft_output(key, scenario.params["threadId"], result)]
-            )
+            thread_id = scenario.params["threadId"]
+            thread = store.threads.get(thread_id)
+            if thread is None or result != check_negotiation_items(
+                thread.items, thread.deliverables
+            ):
+                raise RuleError("unknown")
+            return WorkflowResult([_draft_output(key, thread_id, result)])
     except RuleError as error:
         return _failure(key, scenario, error)
     return _failure(key, scenario, RuleError("unknown"))

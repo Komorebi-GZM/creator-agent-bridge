@@ -1804,6 +1804,76 @@ class WorkflowTests(unittest.TestCase):
         adapter.assert_not_called()
         self.assertEqual(r.outputs[0]["blockers"], ["override_forbidden"])
 
+    def test_store_check_rejects_ineligible_and_unknown_plan_rows(self) -> None:
+        for project, ids in [
+            ("spring", ["missing"]),
+            ("spring", ["c07"]),
+            ("spring", ["c03"]),
+            ("spring", ["c05"]),
+            ("spring", ["c01", "c02"]),
+            ("winter", ["c01"]),
+            ("ghost", ["c01"]),
+        ]:
+            with self.subTest(project=project, ids=ids):
+                scenario = bridge.Scenario(
+                    "plan_invite_batch", {"projectId": project, "creatorIds": ids}, None
+                )
+                plan = bridge.InvitePlan(
+                    tuple(
+                        bridge.PlanRow(n, k, "eligible", None)
+                        for n, k in enumerate(ids, 1)
+                    ),
+                    len(ids),
+                )
+                adapter = Mock(return_value=plan)
+                result = bridge.run_scenario("s", scenario, self.store, adapter)
+                adapter.assert_called_once()
+                self.assertEqual(
+                    result.errors, [{"object_id": "s", "reason": "unknown"}]
+                )
+                self.assertEqual(result.outputs[0]["confidence"], 0)
+                self.assertNotIn("eligible", repr(result))
+
+    def test_store_check_rejects_unknown_or_contradictory_candidates(self) -> None:
+        for row in (
+            {"creatorId": "absent"},
+            {"creatorId": "c14"},
+            {"creatorId": "c01"},
+            {"creatorId": "c11", "avgViews": 100},
+        ):
+            with self.subTest(row=row):
+                candidate = {"platform": "TikTok", "hasContact": True, **row}
+                result = bridge.run_scenario(
+                    "s",
+                    self.store.scenarios["default"],
+                    self.store,
+                    Mock(return_value=[candidate]),
+                )
+                self.assertEqual(
+                    result.errors, [{"object_id": "s", "reason": "unknown"}]
+                )
+                self.assertEqual(result.outputs[0]["evidence"], [])
+        subset = [{"creatorId": "c11", "platform": "TikTok", "hasContact": True}]
+        ok = bridge.run_scenario(
+            "s", self.store.scenarios["default"], self.store, Mock(return_value=subset)
+        )
+        self.assertIn("c11", ok.outputs[0]["conclusion"])
+
+    def test_store_check_never_drafts_for_wrong_or_missing_thread_counts(self) -> None:
+        for key, items, deliveries in (
+            ("t1", 1, 1),
+            ("t2", 2, 2),
+            ("t2", 2, 1),
+            ("ghost", 1, 1),
+        ):
+            with self.subTest(thread=key, counts=(items, deliveries)):
+                scenario = bridge.Scenario("draft_negotiation", {"threadId": key}, None)
+                adapter = Mock(return_value=bridge.Alignment(items, deliveries))
+                r = bridge.run_scenario("s", scenario, self.store, adapter)
+                self.assertEqual(r.errors, [{"object_id": "s", "reason": "unknown"}])
+                self.assertNotIn("感谢报价", repr(r))
+                self.assertEqual(r.outputs[0]["confidence"], 0)
+
     def test_http_and_json_faults_have_distinct_safe_actions(self) -> None:
         for name, code, category, action in (
             ("busy", "http_429", "成本受限", "15 秒"),
@@ -2187,6 +2257,10 @@ class WorkflowTests(unittest.TestCase):
             ),
             201,
         )
+        self.store.projects["p"] = bridge.Project("p", False)
+        for cid in ids:
+            self.store.creators[cid] = {"creatorId": cid, "hasContact": True}
+            self.store._contacts[cid] = f"box{cid}@example.invalid"
         result = bridge.run_scenario("large", s, self.store, Mock(return_value=plan))
         self.assertEqual(len(result.outputs), 203)
         self.assertEqual(result.errors, [])
@@ -2464,6 +2538,8 @@ class WorkflowTests(unittest.TestCase):
         project = "project=private_marker"
         creator = "session-private_marker"
         thread = "x" * 65
+        self.store.projects[project] = bridge.Project(project, False)
+        self.store.threads[thread] = bridge.QuoteThread(["video"], [{}])
         scenario = bridge.Scenario(
             "plan_invite_batch",
             {"projectId": project, "creatorIds": [creator, "c01"]},
@@ -2539,6 +2615,8 @@ class WorkflowTests(unittest.TestCase):
                 "c03",
             )
         ]
+        for candidate in candidates:
+            self.store.creators[str(candidate["creatorId"])] = candidate.copy()
         result = bridge.run_scenario(
             "screen",
             self.store.scenarios["default"],
