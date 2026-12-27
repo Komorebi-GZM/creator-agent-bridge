@@ -1683,6 +1683,59 @@ class WorkflowTests(unittest.TestCase):
     def setUp(self) -> None:
         self.store = bridge.load_fixtures(SAMPLE)
 
+    def test_sensitive_family_prefixes_and_embedded_keywords_never_reach_output(
+        self,
+    ) -> None:
+        markers = [
+            p + "demo987"
+            for p in (
+                "rk_live_",
+                "whsec_",
+                "glpat-",
+                "hf_",
+                "npm_",
+                "AIza",
+                "ya29.",
+                "xapp-",
+            )
+        ]
+        markers += [
+            "mytoken123",
+            "supersecret123",
+            "dbpassword123",
+            "private_key_123",
+            "creator.MyAPIKEYname",
+            "user.private-Key-value",
+        ]
+        for marker in markers:
+            with self.subTest(marker=marker):
+                store = bridge.load_fixtures(SAMPLE)
+                store.creators[marker] = {**store.creators["c11"], "creatorId": marker}
+                store._contacts[marker] = "mock@example.invalid"
+                store.scenarios[marker] = bridge.Scenario("draft_negotiation", {}, None)
+                store.scenarios["plan"] = bridge.Scenario(
+                    "plan_invite_batch",
+                    {"creatorIds": [marker], "projectId": "spring"},
+                    None,
+                )
+                result = bridge.run_workflow(store)
+                self.assertNotIn(marker, repr(result))
+                self.assertNotIn(
+                    marker, bridge.render_report(result) + bridge.render_errors(result)
+                )
+                self.assertIn("plan:row:1", str(result))
+                self.assertIn("candidate:", str(result))
+                self.assertEqual(result.errors[-1]["object_id"], "scenario:13")
+
+    def test_sensitive_family_conservative_redaction_is_display_only(self) -> None:
+        for key in ("secret-garden-creator", "cookie-studio", "artistCookieCollection"):
+            with self.subTest(key=key):
+                row = bridge.explain_invitation(
+                    key, self.store.invitations["i4"], position=9
+                )
+                self.assertEqual(row["object_id"], "invitation:9")
+                self.assertEqual(row["evidence"][0]["value"], "sent")
+
     def test_http_and_json_faults_have_distinct_safe_actions(self) -> None:
         for name, code, category, action in (
             ("busy", "http_429", "成本受限", "15 秒"),

@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -669,19 +670,18 @@ _INVITE_MESSAGES = {
 def _display_id(value: str, fallback: str) -> str:
     if not re.fullmatch(r"[\w.-]{1,64}", value):
         return fallback
+    folded = unicodedata.normalize("NFKC", value).casefold()
     if re.search(
-        r"(?:^|[_.-])(?:github_pat_|eyJ[\w-]+\.[\w-]+\.[\w-]+|"
-        r"(?:(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]|gh[pousr]|sk)(?:[_.-]|$))",
-        value,
-        re.IGNORECASE,
+        r"(?:^|[_.-])(?:github_pat_|eyj[\w-]+\.[\w-]+\.[\w-]+|"
+        r"rk_live|whsec|glpat|hf_|npm_|aiza|ya29|xapp|"
+        r"(?:(?:akia|asia)[a-z0-9]{16}|xox[baprs]|gh[pousr]|sk)(?:[_.-]|$))",
+        folded,
     ):
         return fallback
-    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", value)
-    if re.search(
-        r"(?:^|[_.-])(?:session(?:id)?|token|secret|password|bearer|cookie|"
-        r"api[-_]?key|access[-_]?token|authorization)(?:[_.-]|\d|$)",
-        words,
-        re.IGNORECASE,
+    # Exempt only the whole ordinary word, never a prefix of an opaque ID.
+    if folded not in {"tokenizer", "secretary", "sessional"} and re.search(
+        r"session|token|secret|password|bearer|cookie|apikey|privatekey|authorization",
+        re.sub(r"[_.-]", "", folded),
     ):
         return fallback
     return value
