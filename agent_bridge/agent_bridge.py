@@ -206,11 +206,8 @@ def _response(row: Row) -> MockResponse:
 
 def _scenario(row: Row, responses: dict[str, MockResponse]) -> Scenario:
     tool, params = row["tool"], row["params"]
-    if not isinstance(params, dict) or tool not in (
-        "screen_creators",
-        "plan_invite_batch",
-        "draft_negotiation",
-    ):
+    # Tool permissions are checked by the same preflight as direct calls.
+    if not isinstance(params, dict) or not isinstance(tool, str):
         raise FixtureError("invalid_input")
     response = None
     if "mockResponseId" in row:
@@ -883,7 +880,7 @@ def _policy_blocks(tool: str, params: Row) -> list[str]:
 
 
 def _prepare(tool: str, params: Row) -> Row:
-    if not isinstance(params, dict):
+    if not isinstance(params, dict) or not isinstance(tool, str):
         raise RuleError("invalid_input")
     if _policy_blocks(tool, params):
         raise RuleError("forbidden")
@@ -903,7 +900,18 @@ def _prepare(tool: str, params: Row) -> Row:
     elif tool == "draft_negotiation":
         required = {"threadId"}
     else:
-        raise RuleError("forbidden")
+        if tool.strip().lower().replace("-", "_") in {
+            "send",
+            "send_invite",
+            "send_email",
+            "confirm_quote",
+            "accept_quote",
+            "reject_quote",
+            "submit_counteroffer",
+            "pay",
+        }:
+            raise RuleError("forbidden")
+        raise RuleError("invalid_input")
     if required - params.keys():
         raise RuleError("missing_field")
     if params.keys() != required:

@@ -353,6 +353,35 @@ class FixtureTests(unittest.TestCase):
         self.assertIsNone(store.scenarios["c"].response)
         self.assertNotIn("broken", repr(store))
 
+    def test_file_and_direct_tool_names_share_preflight_and_never_execute_writes(
+        self,
+    ) -> None:
+        for tool, category, reason in [
+            ("send", "越权拒绝", "forbidden"),
+            ("send_invite", "越权拒绝", "forbidden"),
+            ("confirm_quote", "越权拒绝", "forbidden"),
+            ("screen_creators_typo", "需补信息", "invalid_input"),
+            ("sendWindow", "需补信息", "invalid_input"),
+        ]:
+            with self.subTest(tool=tool):
+                self.data["scenarios"] = [
+                    {"scenarioId": "bad", "tool": tool, "params": {}},
+                    {"scenarioId": "ok", "tool": "screen_creators", "params": {}},
+                ]
+                store = self.load()
+                call = Mock(return_value=[])
+                direct = bridge.run_scenario(
+                    "bad", bridge.Scenario(tool, {}, None), store, call
+                )
+                call.assert_not_called()
+                file = bridge.run_workflow(store, call)
+                self.assertEqual(file.outputs[0], direct.outputs[0])
+                self.assertEqual(file.outputs[0]["category"], category)
+                self.assertEqual(file.errors, [{"object_id": "bad", "reason": reason}])
+                self.assertEqual(file.outputs[1]["category"], "可推进")
+                call.assert_called_once()
+                self.assertEqual(call.call_args.args[0], "screen_creators")
+
     def test_rejected_scenarios_never_fall_back_to_normal_calls(self) -> None:
         self.data["mockResponses"] = [
             {"responseId": "r", "status": 401},
@@ -374,7 +403,7 @@ class FixtureTests(unittest.TestCase):
             },
         ]
         store = self.load()
-        self.assertEqual(list(store.scenarios), ["s4"])
+        self.assertEqual(list(store.scenarios), ["s2", "s4"])
         self.assertEqual(store.scenarios["s4"].params["creatorIds"], ["a", "a"])
         self.assertEqual(
             [i.reason for i in store.issues],
@@ -382,7 +411,6 @@ class FixtureTests(unittest.TestCase):
                 "duplicate_id",
                 "duplicate_id",
                 "invalid_reference",
-                "invalid_input",
                 "missing_field",
             ],
         )
