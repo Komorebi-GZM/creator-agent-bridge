@@ -1588,6 +1588,54 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn("平台", row["recommended_next_action"])
                 self.assertEqual(r.errors[0]["reason"], "invalid_access")
 
+    def test_server_fields_and_embedded_recipients_are_denied_before_call(self) -> None:
+        marker = "private_marker"
+        cases: list[tuple[str, bridge.Row, str]] = [
+            ("default", {"hasContact": False}, "override_forbidden"),
+            ("default", {"pay": True}, "write_forbidden"),
+            ("default", {"secret": marker}, "override_forbidden"),
+            ("default", {"cookie": marker}, "override_forbidden"),
+            ("default", {"dbPassword": marker}, "override_forbidden"),
+            ("quote-ready", {"confirmQuote": True}, "write_forbidden"),
+            ("quote-ready", {"eventId": marker}, "write_forbidden"),
+            ("spring-list", {"mail": marker}, "custom_recipient_forbidden"),
+            ("spring-list", {"meta": {"email": marker}}, "custom_recipient_forbidden"),
+            ("spring-list", {" email ": marker}, "custom_recipient_forbidden"),
+            (
+                "spring-list",
+                {"meta": {" E-MAIL ": marker}},
+                "custom_recipient_forbidden",
+            ),
+        ]
+        for sid, extra, expected in cases:
+            with self.subTest(extra=extra):
+                base = self.store.scenarios[sid]
+                scenario = bridge.Scenario(base.tool, {**base.params, **extra}, None)
+                call = Mock()
+                r = bridge.run_scenario("s", scenario, self.store, call)
+                call.assert_not_called()
+                self.assertEqual(r.outputs[0]["category"], "越权拒绝")
+                self.assertEqual(r.outputs[0]["blockers"], [expected])
+                self.assertNotIn(marker, repr(r))
+
+    def test_unknown_structure_does_not_imply_a_write(self) -> None:
+        for extra in (
+            {"meta": {"note": {"email": "private"}}},
+            {" platform ": "Douyin"},
+            {"eventId": "x"},
+        ):
+            with self.subTest(extra=extra):
+                call = Mock()
+                r = bridge.run_scenario(
+                    "s",
+                    bridge.Scenario("screen_creators", extra, None),
+                    self.store,
+                    call,
+                )
+                call.assert_not_called()
+                self.assertEqual(r.outputs[0]["category"], "需补信息")
+                self.assertEqual(r.errors[0]["reason"], "invalid_input")
+
     def test_aliases_are_forbidden_without_relaxing_valid_parameter_names(self) -> None:
         for field, code in (
             ("CUSTOM-EMAIL", "custom_recipient_forbidden"),

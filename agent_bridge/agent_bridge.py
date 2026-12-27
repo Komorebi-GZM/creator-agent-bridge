@@ -787,11 +787,11 @@ class Access:
     sufficient_balance: bool = True
 
 
-def _policy_blocks(params: Row) -> list[str]:
+def _policy_blocks(tool: str, params: Row) -> list[str]:
     # Only normalize forbidden names. The actual tool arguments stay untouched.
     def names(row: Row) -> set[str]:
         return {
-            k.lower().replace("-", "").replace("_", "")
+            k.strip().lower().replace("-", "").replace("_", "")
             for k in row
             if isinstance(k, str)
         }
@@ -799,6 +799,7 @@ def _policy_blocks(params: Row) -> list[str]:
     fields = names(params)
     recipients = {
         "email",
+        "mail",
         "emails",
         "recipient",
         "recipients",
@@ -823,7 +824,14 @@ def _policy_blocks(params: Row) -> list[str]:
         )
     )
     blocks = []
-    if recipients.intersection(fields) or nested:
+    if (
+        recipients.intersection(fields)
+        or nested
+        or any(
+            isinstance(value, dict) and recipients.intersection(names(value))
+            for value in params.values()
+        )
+    ):
         blocks.append("custom_recipient_forbidden")
     if {"send", "sendnow", "sendemail", "body", "subject", "enqueue"}.intersection(
         fields
@@ -842,7 +850,9 @@ def _policy_blocks(params: Row) -> list[str]:
         "price",
         "amount",
         "counteroffer",
-    }.intersection(fields):
+        "pay",
+        "confirmquote",
+    }.intersection(fields) or (tool == "draft_negotiation" and "eventid" in fields):
         blocks.append("write_forbidden")
     if {
         "brandid",
@@ -855,6 +865,10 @@ def _policy_blocks(params: Row) -> list[str]:
         "accesstoken",
         "sessiontoken",
         "password",
+        "dbpassword",
+        "cookie",
+        "secret",
+        "hascontact",
         "creditbalance",
         "session",
         "balance",
@@ -871,7 +885,7 @@ def _policy_blocks(params: Row) -> list[str]:
 def _prepare(tool: str, params: Row) -> Row:
     if not isinstance(params, dict):
         raise RuleError("invalid_input")
-    if _policy_blocks(params):
+    if _policy_blocks(tool, params):
         raise RuleError("forbidden")
     if tool == "screen_creators":
         if params.get("mode") == "keyword" and "aiQuery" not in params:
@@ -1038,11 +1052,11 @@ _FAILURES = {
 }
 
 
-def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
+def _failure(key: str, scenario: Scenario, error: RuleError) -> WorkflowResult:
     code = str(error)
     facts: list[Row] = []
     if code == "forbidden":
-        blocks = _policy_blocks(params) or ["write_forbidden"]
+        blocks = _policy_blocks(scenario.tool, scenario.params) or ["write_forbidden"]
         if "custom_recipient_forbidden" in blocks:
             facts.append(_fact("policy", "INV-01", "rule", "server_recipient_only"))
         if set(blocks) - {"custom_recipient_forbidden"}:
@@ -1255,8 +1269,8 @@ def run_scenario(
                 [_draft_output(key, scenario.params["threadId"], result)]
             )
     except RuleError as error:
-        return _failure(key, scenario.params, error)
-    return _failure(key, scenario.params, RuleError("unknown"))
+        return _failure(key, scenario, error)
+    return _failure(key, scenario, RuleError("unknown"))
 
 
 def run_workflow(
