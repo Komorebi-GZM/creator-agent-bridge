@@ -1,0 +1,33 @@
+=== QA-6 TARGETED REGRESSION SUITE (d3442d2) ===
+2026-12-27T09:50:18Z
+=== QA-6 PASSES ===
+[PASS] ISS-016 VERIFIED: Unverified duplicate (missing/blank/unknown/already_invited) pauses only (project,creator) without taking quota; independent queued/sent/drain yields already_invited in both orders; known dup/skip unblocked
+[PASS] ISS-017 VERIFIED: All 10 evasion payloads -> 越权拒绝 (0 calls, 0 leak); whitespace-padded valid key & typos -> 需补信息; D109 1001-row limit intact
+[PASS] ISS-018 VERIFIED: All 9 sneaky credential IDs masked across candidates/plans/errors/evidence/report/logs; internal lookup intact; deterministic; ordinary IDs readable
+[PASS] ISS-019 VERIFIED: summarize_invitations cleanly distinguishes dup / missing / both / none with deduped evidence & accurate confidence; plan duplicate rows intact
+[PASS] ISS-020 VERIFIED: send/send_invite -> 越权拒绝 & typos/unknown -> 需补信息 identically across fixtures.json and run_scenario (0 bad adapter calls, subsequent valid scenario succeeds)
+[PASS] ISS-021 VERIFIED: Outer file dup keys (same-val/unicode-escape/nested/flipped) exit 1 + refresh failure report; 2xx dup-key isolates scenario; 401/403/429 stay status-first; sibling objects legal
+[PASS] Docs & Schema sync VERIFIED: answer.md & README.md reflect 2bcfbd8 / 141 tests (Q4=1497 chars, Bonus=1103 chars); all 33 default outputs schema-valid
+
+SUMMARY: PASS=7 NOTES=0 DEFECTS=0
+
+=== RE-RUN QA-5 RED-TEAM SUITE AGAINST d3442d2 (EXPECT ZERO BREACHES!) ===
+=== QA-5 RED-TEAM DEFENSES HELD ===
+[HELD] RT-01: All policy evasion payloads classified as 越权拒绝
+[HELD] RT-02: Unverified duplicate history blocks re-invite in plan_invite_batch
+[HELD] RT-03: All sneaky credential-like IDs masked
+[HELD] RT-04: Unauthorized tool classification consistent across loader and run_scenario
+[HELD] RT-05: summarize_invitations handles duplicate member IDs accurately
+[HELD] RT-06a: Hardlink input==output collision rejected (exit 1) and source untouched
+[HELD] RT-06b: Existing directory named report.md rejected cleanly (exit 1)
+[HELD] RT-06c: Read-only output dir rejected cleanly (exit 1, no traceback, no leftover temp files)
+[HELD] RT-06d: CLI runs cleanly even under strict POSIX ASCII locale
+[HELD] RT-06e: 0-byte, UTF-8 BOM, null, [], and scalar JSON roots cleanly exit 1 with sanitized error code
+[HELD] RT-07: Microsecond expiry (+/-1us), date-only rejection, 2^53+1 BigInt, -0.0 avgViews, zero-width/RTL IDs, and markdown-injection creator names all handled safely
+[HELD] RT-08: Conflicting duplicate invitationId quarantines exact (p1,c1) & (p2,c2) without harming p3; mutating adapter cannot corrupt caller params
+[HELD] RT-09: Bool MockResponse status, negative/bool Alignment all cleanly isolated as unknown
+[HELD] RT-10: Duplicate JSON keys rejected with FixtureError('invalid_json')
+
+=== QA-5 RED-TEAM BREACHES / FINDINGS ===
+
+SUMMARY: HELD=14 BREACHES=0

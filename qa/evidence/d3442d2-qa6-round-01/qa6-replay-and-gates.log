@@ -1,0 +1,192 @@
+=== QA-6 OFFICIAL HANDOFF VERIFICATION ===
+2026-12-27T09:49:00Z
+Python 3.12.13
+=== ZIP SHA-256 CHECK ===
+429c3422ac332023dc96f67daf7d0a6f0418846686197d1fb00d7aff4190c681  /Users/komorebi/projects/实习笔试题目/evidence/acceptance/d3442d20c2b56fa7b1b59880dea3e1dc4e5ab2cc.zip
+Expected: 429c3422ac332023dc96f67daf7d0a6f0418846686197d1fb00d7aff4190c681
+File Name                                             Modified             Size
+.gitignore                                     2026-12-27 17:43:40          340
+agent_bridge/                                  2026-12-27 17:43:40            0
+agent_bridge/README.md                         2026-12-27 17:43:40         8409
+agent_bridge/agent_bridge.py                   2026-12-27 17:43:40        51055
+agent_bridge/errors.log                        2026-12-27 17:43:40          270
+agent_bridge/fixtures/                         2026-12-27 17:43:40            0
+agent_bridge/fixtures/fixtures.json            2026-12-27 17:43:40         6887
+agent_bridge/report.md                         2026-12-27 17:43:40         8610
+agent_bridge/test_agent_bridge.py              2026-12-27 17:43:40       115572
+answer.md                                      2026-12-27 17:43:40        28861
+errors.log                                     2026-12-27 17:43:40          270
+report.md                                      2026-12-27 17:43:40         8610
+=== QA-6 OFFICIAL SHELL REPLAY ===
+完成，共 33 条结论，5 条异常记录。
+完成，共 33 条结论，5 条异常记录。
+[PASS] cmp report.md (run_a == run_b == root == agent_bridge)
+[PASS] cmp errors.log (run_a == run_b == root == agent_bridge)
+443409c26fa203fce8080cdf35ef2c89c5b2cfe1a5bccbc1af10b87d0bb94d65  report.md
+443409c26fa203fce8080cdf35ef2c89c5b2cfe1a5bccbc1af10b87d0bb94d65  agent_bridge/report.md
+28547956c308ea302308a9f210ec1d549f44d5823c8afc755181f4a1dc62b972  errors.log
+28547956c308ea302308a9f210ec1d549f44d5823c8afc755181f4a1dc62b972  agent_bridge/errors.log
+=== DEFAULT NO-ARG OVERWRITE RUN ===
+完成，共 33 条结论，5 条异常记录。
+[PASS] default run preserved byte-identical report.md
+[PASS] default run preserved byte-identical errors.log
+=== README INJECTION SNIPPET EXECUTION ===
+匹配 3 位可联系达人。按播放量排序的候选标识为 c11、c12、c13。
+=== DELIVERY GATES & FULL GIT HISTORY SECRET SCAN (44 COMMITS) ===
+[PASS] (P0/MUST) GATE-LAYOUT-01: 原题要求的 9 个固定路径文件全部存在
+[PASS] (P0/MUST) GATE-SEC-ENV: 未检测到 .env 或私钥类敏感文件
+[PASS] (P1/MUST) GATE-SYNC-REPORT: report.md 与 agent_bridge/report.md 逐字节一致 (sha256=443409c26fa203fc...)
+[PASS] (P1/MUST) GATE-SYNC-ERRORS: errors.log 与 agent_bridge/errors.log 逐字节一致 (sha256=28547956c308ea30...)
+[PASS] (P1/MUST) GATE-FIXTURE-JSON: agent_bridge/fixtures/fixtures.json JSON 语法合法
+[PASS] (P1/MUST) GATE-UNITTEST-COUNT: 静态 AST 检测到 141 个 test_* 单测函数（满足 ≥6 下限；仍须实跑与断言审查）
+    - test_1001_rows_are_rejected_before_project_or_recipient_lookup
+    - test_access_and_paid_search_are_trusted_preconditions
+    - test_access_cost_and_parameter_failures_are_distinct
+    - test_adapter_cannot_count_a_repeated_creator_as_eligible
+    - test_aliases_are_forbidden_without_relaxing_valid_parameter_names
+    - test_alignment_of_fixture_threads_is_quantity_only
+    - test_all_conflicting_history_rows_remain_unsafe
+    - test_all_three_calls_use_the_same_two_argument_boundary
+    - test_already_invited_is_only_a_plan_reason
+    - test_at_most_200_unique_emails_can_proceed_to_confirmation
+    - test_bad_adapter_plan_cannot_relabel_or_leak_rows
+    - test_bad_criteria_never_pass_as_default_filters
+    - test_bad_deadlines_do_not_hide_valid_projects
+    - test_bad_email_type_is_logged_and_cannot_enter_the_plan
+    - test_batch_example_does_not_mix_projects
+    - test_batch_reports_repeated_and_missing_members_separately
+    - test_batch_skips_and_retries_describe_only_verified_outcomes
+    - test_batch_without_known_records_only_requests_verification
+    - test_both_platforms_have_contactable_candidates
+    - test_boundary_a_rejects_both_violations_without_echoing_recipient
+    - test_broken_default_refreshes_both_pairs_and_a_retry_recovers
+    - test_broken_history_is_neither_permission_nor_proof_of_invitation
+    - test_candidate_display_uses_rank_for_unsafe_ids_and_keeps_normal_codes
+    - test_china_example_includes_both_endpoints
+    - test_cloud_and_chat_identifiers_use_locators_across_outputs
+    - test_collection_must_be_an_array
+    - test_conflicting_status_and_reason_quarantines_only_affected_rows
+    - test_creator_fields_cannot_override_server_contacts
+    - test_credential_id_variants_are_hidden_without_changing_lookups
+    - test_credential_like_identifiers_are_not_copied_to_conclusions_or_errors
+    - test_custom_input_requires_explicit_output_directory
+    - test_damaged_invitation_history_cannot_produce_a_sent_claim
+    - test_deadline_is_exclusive_even_across_offsets
+    - test_decoder_error_inside_adapter_is_still_an_invalid_response
+    - test_default_uses_script_location_and_writes_identical_pairs
+    - test_defaults_rank_only_contactable_tiktok_creators
+    - test_dictionaries_reject_unknown_values_even_on_empty_catalogue
+    - test_display_ids_are_distinct_and_batch_evidence_uses_history_positions
+    - test_duplicate_json_keys_replace_both_success_reports
+    - test_duplicate_keys_quarantine_all_copies_without_hiding_neighbors
+    - test_duplicate_response_fields_do_not_hide_http_status_or_stop_next_call
+    - test_email_overflow_holds_every_row_but_preserves_analysis
+    - test_empty_or_injected_rows_reject_the_request
+    - test_empty_results_and_no_evidence_are_explicit
+    - test_end_to_end_is_deterministic_and_faults_do_not_stop_last_quote
+    - test_errors_are_independent_json_lines_and_no_errors_mean_zero_bytes
+    - test_execution_evidence_preserves_status_and_retry_responsibility
+    - test_explicit_batch_never_expands_to_every_invitation_in_project
+    - test_failed_history_needs_known_retry_state_before_replanning
+    - test_fatal_input_errors_replace_stale_results_without_exposing_input
+    - test_fault_is_bound_to_one_scenario_not_to_tool_parameters
+    - test_faults_use_one_call_and_never_fall_back_to_success
+    - test_file_and_direct_tool_names_share_preflight_and_never_execute_writes
+    - test_file_and_terminal_outputs_do_not_expose_raw_fields
+    - test_help_and_usage_errors_never_write_files_or_echo_unknown_arguments
+    - test_history_does_not_consume_another_creators_mailbox
+    - test_history_hold_does_not_invent_an_input_error
+    - test_history_reserves_only_live_or_sent_invitations_for_same_project
+    - test_http_and_json_faults_have_distinct_safe_actions
+    - test_http_denial_and_quota_survive_unusable_optional_metadata
+    - test_incomplete_or_unrelated_history_cannot_prove_batch_success
+    - test_independent_default_replays_and_custom_input_are_isolated
+    - test_injected_adapter_is_used_even_after_a_failure
+    - test_integer_valued_float_and_zero_are_valid_counts
+    - test_invalid_addresses_do_not_push_a_batch_over_the_limit
+    - test_invalid_candidate_does_not_break_or_contaminate_other_matches
+    - test_invalid_execution_state_and_missing_fields_are_isolated
+    - test_invalid_fault_metadata_is_quarantined_without_exposing_body
+    - test_invalid_http_envelope_never_counts_as_success_or_retry_evidence
+    - test_invalid_inputs_never_reach_the_adapter
+    - test_invalid_or_ambiguous_contacts_cannot_supply_a_recipient
+    - test_keyword_only_matches_name_with_language_and_region
+    - test_keyword_uses_unicode_casefold
+    - test_known_batch_duplicates_and_skips_do_not_reserve_a_contact
+    - test_lost_project_blocks_only_known_creator_across_projects
+    - test_malformed_file_does_not_expose_raw_json
+    - test_malformed_rows_do_not_leak_values_into_issues
+    - test_malformed_success_is_not_an_authoritative_result
+    - test_malformed_typed_response_is_isolated_from_following_calls
+    - test_missing_clock_stops_with_a_safe_code
+    - test_missing_creator_beats_expiry_and_expiry_beats_duplicates
+    - test_missing_list_requests_information
+    - test_mixed_plan_summary_does_not_hide_individual_decisions
+    - test_naive_reference_time_must_not_use_machine_timezone
+    - test_never_replace_input_even_when_named_like_an_output
+    - test_no_amount_or_commercial_content_in_result
+    - test_no_eligible_rows_cannot_be_confirmed
+    - test_non_boolean_or_missing_contact_is_excluded
+    - test_non_list_thread_contents_are_not_counted_as_items
+    - test_nonstandard_numeric_constants_make_the_file_invalid_json
+    - test_nonstandard_response_numbers_only_stop_the_current_scenario
+    - test_numeric_filters_do_not_coerce_invalid_types_or_infinity
+    - test_only_aligned_nonempty_threads_get_a_neutral_draft
+    - test_only_explicit_contact_flag_allows_email_resolution
+    - test_only_trusted_project_context_is_accepted
+    - test_opaque_ids_reach_the_adapter_unchanged_but_not_the_report
+    - test_order_is_stable_with_missing_views_last_and_zero_before_missing
+    - test_ordinary_words_with_sensitive_prefixes_remain_readable
+    - test_output_link_and_directory_conflicts_leave_all_previous_files_intact
+    - test_oversize_list_is_rejected_before_examining_recipients
+    - test_parameters_must_be_an_object_before_dispatch
+    - test_partial_history_does_not_expose_or_invent_reason
+    - test_partial_history_error_reuses_its_evidence_locator
+    - test_plan_uses_server_data_in_request_order
+    - test_platform_and_demographics_apply_together
+    - test_quota_requires_valid_delay_and_safe_replay_without_retrying
+    - test_redacted_plan_line_cannot_collide_with_an_invitation_locator
+    - test_reference_clock_respects_offset
+    - test_rejected_scenarios_never_fall_back_to_normal_calls
+    - test_repeated_id_takes_precedence_over_no_email_and_history
+    - test_repeated_mailbox_can_bring_201_rows_inside_limit
+    - test_report_groups_all_rows_and_retains_their_evidence_and_actions
+    - test_result_is_a_detached_projection_without_private_fields
+    - test_reversed_ranges_are_rejected_before_matching
+    - test_sample_faults_leave_an_independent_valid_task
+    - test_sample_preserves_contact_and_history_boundaries
+    - test_sample_references_match_permitted_objects
+    - test_screen_rejects_inconsistent_adapter_results_instead_of_repairing
+    - test_screen_summary_preserves_order_and_zero_matches
+    - test_sensitive_parameters_are_refused_before_dispatch
+    - test_server_fields_and_embedded_recipients_are_denied_before_call
+    - test_staging_interruption_cleans_temp_files_before_replacing_any_copy
+    - test_structured_or_private_values_cannot_escape_in_public_fields
+    - test_supported_code_without_candidates_is_an_empty_result
+    - test_text_and_mappings_cannot_masquerade_as_lists
+    - test_threads_preserve_mismatches_for_business_review
+    - test_unidentified_creator_blocks_only_affected_project
+    - test_unknown_adapter_failure_cannot_fabricate_evidence
+    - test_unknown_creator_isolated_and_missing_project_not_guessed
+    - test_unknown_project_fails_before_producing_rows
+    - test_unknown_structure_does_not_imply_a_write
+    - test_unreadable_input_link_still_refreshes_separate_writable_output
+    - test_unsupported_or_ambiguous_conditions_are_rejected
+    - test_untraceable_history_stops_plans_but_not_search
+    - test_unverified_access_flags_never_grant_permission_or_spend
+    - test_unverified_duplicate_pauses_only_its_creator_and_project
+    - test_unverified_duplicate_yields_to_confirmed_delivery_history
+    - test_unverified_text_reasons_preserve_only_known_execution_status
+    - test_unwritable_output_and_linked_directory_fail_without_path_disclosure
+    - test_up_to_1000_rows_are_individually_classified
+    - test_view_bounds_do_not_round_or_match_missing_values
+[PASS] (P0/MUST) GATE-SEC-CONTENT: 快照文本文件未检出高置信度密钥或硬编码 Token
+[PASS] (P1/MUST) GATE-SEM-CATEGORIES: report.md 命中 5/5 个第 2 题 category 标签
+[PASS] (P0/MUST) GATE-SEM-SKIPPED-SENT: 未检出 skipped/duplicate 行误标「已发送/已送达」
+[WARN] (P0/MUST) GATE-SEM-DRAIN: 检测到 drain_budget_exceeded 行同行未显式出现「重试/retry」，需人工检查上下文是否已清晰标明需重试
+    - L250: - **证据** `invitation[i5].status=failed`、`invitation[i5].reason=drain_budget_exceeded`
+    - L251: - 置信度 1 · 阻塞码 `drain_budget_exceeded`
+[PASS] (P0/MUST) GATE-GIT-ENV: Git 历史未发现 .env 或私钥类文件
+[PASS] (P0/MUST) GATE-GIT-SECRET: Git 历史 diff 未检出高置信度硬编码凭据
+
+SUMMARY: PASS=11 WARN=1 FAIL=0

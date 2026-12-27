@@ -1,0 +1,12 @@
+=== GIT AUDIT (creator-agent-bridge main @ d3442d2, 44 commits) ===
+d3442d20c2b56fa7b1b59880dea3e1dc4e5ab2cc
+d3442d20c2b56fa7b1b59880dea3e1dc4e5ab2cc
+44
+d3442d2 | 2026-12-27T17:43:40+08:00 | Komorebi-GZM <487692675@qq.com> | docs(workflow): 同步重邀、工具预检与重复键处理边界
+2bcfbd8 | 2026-12-27T17:42:29+08:00 | Komorebi-GZM <487692675@qq.com> | fix(json): 拒绝同一对象中的重复字段并隔离损坏响应
+baf3be1 | 2026-12-27T17:42:14+08:00 | Komorebi-GZM <487692675@qq.com> | fix(privacy): 隐去数字后缀、驼峰和常见凭据形态的标识
+f7dda11 | 2026-12-27T17:41:37+08:00 | Komorebi-GZM <487692675@qq.com> | fix(dispatch): 统一文件与直接调用的工具权限预检
+cab050a | 2026-12-27T17:41:09+08:00 | Komorebi-GZM <487692675@qq.com> | fix(policy): 拦截服务端字段、议价事件与嵌套收件人
+6b3f9fc | 2026-12-27T17:40:25+08:00 | Komorebi-GZM <487692675@qq.com> | fix(history): 分别提示批次成员重复与记录缺失
+8f5b249 | 2026-12-27T17:40:04+08:00 | Komorebi-GZM <487692675@qq.com> | fix(invites): 暂停原因不明且缺少确证的重复邀请
+[PASS] git diff --check clean across all 44 commits
