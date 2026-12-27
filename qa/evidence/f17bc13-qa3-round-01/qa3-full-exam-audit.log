@@ -1,0 +1,24 @@
+=== STAGE 3: QA-3 FULL EXAM & CROSS-ARTIFACT AUDIT ===
+2026-12-27T01:51:18Z
+=== QA-3 FULL EXAM AUDIT NOTES ===
+[PASS] answer.md: all relative links resolve (4 local, 7 external)
+[PASS] agent_bridge/README.md: all relative links resolve (5 local, 0 external)
+[PASS] Q4 density: 1398 rendered non-ws chars, 18 non-empty lines (A4 1-page check)
+[PASS] Bonus density: 1057 rendered non-ws chars, 18 non-empty lines (A4 1-page check)
+[PASS] Q4 mandatory element matrix: 10/10 groups present
+[PASS] Q4 numbered self-check records: 5 (>=5)
+[INFO] Q4 contains 7 external documentation URLs (reachability not verified in offline QA)
+[PASS] Bonus 4-dimension matrix: 4/4 present
+[PASS] Q4 self-checks #3/#4/#5 independently verified against unpacked report.md and errors.log
+[PASS] Truncated-input failure refresh (exit 1 -> failure report) and full recovery (exit 0 -> byte-identical) verified
+[PASS] Cross-file retry semantics consistent (Q2 finite retry -> Q4 concretizes to <=1 replay in live gateway; offline CLI does not retry)
+[PASS] README honestly flags that submitter personal final verification is still pending M8
+
+=== QA-3 OBSERVATIONS / FINDINGS ===
+[OBS-Q4-SKELETON-FORMAT] Q4 describes Claude Code (SKILL.md/MCP) and n8n (HTTP/Switch/Wait) structural fields in compact prose bullets with no YAML/JSON skeleton block (zero credentials; scannability vs 1-page density trade-off)
+[OBS-Q4-ASSUMPTION-LABEL] Q4 cites '成本授权后才查付费数据或提取邮箱（二.1）' without repeating Q1.3's '(本方案的保守假设)' qualifier
+[OBS-Q4-INCIDENT-EXPLICIT] Q4 incident sync msg implies retry via '初判状态映射有误... 抽查下一轮重试', but does not explicitly state '预算耗尽属待服务端下轮重试，非永久失败且未送达'
+[OBS-BONUS-METRIC-THRESHOLD] Bonus defines two falsifiable metrics with clear pilot protocol, but uses directional pass criteria ('用时缩短、误报率不升') without pre-set numeric threshold (e.g. >=X% time saved or 0% severe false-sent)
+[OBS-CROSS-Q1-Q2-RETRY-DEDUP] Q2.1 item 4 (updated in 25de30c) specifies that pending drain_budget_exceeded retries are also excluded from re-inviting, while Q1.3 row 8 still only mentions '已排队、已发送的邀请' (minor wording sync gap)
+
+SUMMARY: NOTES=12 FINDINGS=5

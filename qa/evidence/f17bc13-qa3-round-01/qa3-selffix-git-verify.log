@@ -1,0 +1,155 @@
+=== STAGE 4: INDEPENDENT HISTORICAL VERIFICATION OF Q4 SELF-FIX (3cf4e34 -> d2c975f) ===
+2026-12-27T01:51:31Z
+--- Count subtests in test_fatal_input_errors_replace_stale_results_without_exposing_input ---
+
+    def test_fatal_input_errors_replace_stale_results_without_exposing_input(
+        self,
+    ) -> None:
+        output = self.cwd / "output"
+        output.mkdir()
+        for raw, reason in (
+            (None, "input_unreadable"),
+            (b'{"private_marker":', "invalid_json"),
+            (b"\xff", "invalid_json"),
+            (b"[" * 10000, "invalid_json"),
+            (b"{}", "missing_field"),
+            (
+                b'{"metadata":{"referenceTime":"private_marker"}}',
+                "invalid_reference_time",
+            ),
+            (
+                b'{"metadata":{"referenceTime":"2026-01-01T00:00:00Z"}}',
+                "invalid_collection",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                source = self.cwd / "private_marker.json"
+                if raw is not None:
+                    source.write_bytes(raw)
+                for name in ("report.md", "errors.log"):
+                    (output / name).write_text("OLD_SUCCESS", encoding="utf-8")
+                run = self.invoke(
+                    "--fixtures", str(source), "--output-dir", str(output)
+                )
+                self.assertEqual(run.returncode, 1)
+                self.assertEqual(run.stdout, b"")
+                self.assertIn(reason, run.stderr.decode())
+                report = (output / "report.md").read_text(encoding="utf-8")
+                log = (output / "errors.log").read_text(encoding="utf-8")
+                self.assertIn("本次运行失败", report)
+                self.assertEqual(
+                    json.loads(log), {"object_id": "fixtures", "reason": reason}
+                )
+                for forbidden in (
+                    "OLD_SUCCESS",
+                    "Traceback",
+                    "private_marker",
+                    str(self.cwd),
+                ):
+                    self.assertNotIn(forbidden, report + log + run.stderr.decode())
+--- Run d2c975f's fatal-refresh test against OLD 3cf4e34 (expect 7 subtests FAIL) ---
+test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) ... 
+  test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='input_unreadable') ... FAIL
+  test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_json') ... FAIL
+  test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_json') ... FAIL
+  test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_json') ... FAIL
+  test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='missing_field') ... FAIL
+  test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_reference_time') ... FAIL
+  test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_collection') ... FAIL
+
+======================================================================
+FAIL: test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='input_unreadable')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/qa3-hist-3cf4e34-CK6fub/agent_bridge/test_agent_bridge.py", line 1917, in test_fatal_input_errors_replace_stale_results_without_exposing_input
+    self.assertIn(reason, run.stderr.decode())
+AssertionError: 'input_unreadable' not found in 'Traceback (most recent call last):\n  File "/tmp/oacp-501/3fcc633b/run-CLg7WC/tmpg0_np9qy/答卷 copy/agent_bridge/agent_bridge.py", line 1304, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File "/tmp/oacp-501/3fcc633b/run-CLg7WC/tmpg0_np9qy/答卷 copy/agent_bridge/agent_bridge.py", line 1291, in main\n    result = run_workflow(load_fixtures(source))\n                          ^^^^^^^^^^^^^^^^^^^^^\n  File "/tmp/oacp-501/3fcc633b/run-CLg7WC/tmpg0_np9qy/答卷 copy/agent_bridge/agent_bridge.py", line 253, in load_fixtures\n    raw = json.loads(path.read_text(encoding="utf-8"))\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "/Users/komorebi/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/pathlib.py", line 1027, in read_text\n    with self.open(mode=\'r\', encoding=encoding, errors=errors) as f:\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "/Users/komorebi/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/pathlib.py", line 1013, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/oacp-501/3fcc633b/run-CLg7WC/tmpg0_np9qy/private_marker.json\'\n'
+
+======================================================================
+FAIL: test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/qa3-hist-3cf4e34-CK6fub/agent_bridge/test_agent_bridge.py", line 1920, in test_fatal_input_errors_replace_stale_results_without_exposing_input
+    self.assertIn("本次运行失败", report)
+AssertionError: '本次运行失败' not found in 'OLD_SUCCESS'
+
+======================================================================
+FAIL: test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/qa3-hist-3cf4e34-CK6fub/agent_bridge/test_agent_bridge.py", line 1920, in test_fatal_input_errors_replace_stale_results_without_exposing_input
+    self.assertIn("本次运行失败", report)
+AssertionError: '本次运行失败' not found in 'OLD_SUCCESS'
+
+======================================================================
+FAIL: test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/qa3-hist-3cf4e34-CK6fub/agent_bridge/test_agent_bridge.py", line 1917, in test_fatal_input_errors_replace_stale_results_without_exposing_input
+    self.assertIn(reason, run.stderr.decode())
+AssertionError: 'invalid_json' not found in 'Traceback (most recent call last):\n  File "/tmp/oacp-501/3fcc633b/run-CLg7WC/tmpg0_np9qy/答卷 copy/agent_bridge/agent_bridge.py", line 1304, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File "/tmp/oacp-501/3fcc633b/run-CLg7WC/tmpg0_np9qy/答卷 copy/agent_bridge/agent_bridge.py", line 1291, in main\n    result = run_workflow(load_fixtures(source))\n                          ^^^^^^^^^^^^^^^^^^^^^\n  File "/tmp/oacp-501/3fcc633b/run-CLg7WC/tmpg0_np9qy/答卷 copy/agent_bridge/agent_bridge.py", line 253, in load_fixtures\n    raw = json.loads(path.read_text(encoding="utf-8"))\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "/Users/komorebi/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/json/__init__.py", line 346, in loads\n    return _default_decoder.decode(s)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "/Users/komorebi/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/json/decoder.py", line 338, in decode\n    obj, end = self.raw_decode(s, idx=_w(s, 0).end())\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "/Users/komorebi/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/json/decoder.py", line 354, in raw_decode\n    obj, end = self.scan_once(s, idx)\n               ^^^^^^^^^^^^^^^^^^^^^^\nRecursionError: maximum recursion depth exceeded while decoding a JSON array from a unicode string\n'
+
+======================================================================
+FAIL: test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='missing_field')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/qa3-hist-3cf4e34-CK6fub/agent_bridge/test_agent_bridge.py", line 1920, in test_fatal_input_errors_replace_stale_results_without_exposing_input
+    self.assertIn("本次运行失败", report)
+AssertionError: '本次运行失败' not found in 'OLD_SUCCESS'
+
+======================================================================
+FAIL: test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_reference_time')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/qa3-hist-3cf4e34-CK6fub/agent_bridge/test_agent_bridge.py", line 1920, in test_fatal_input_errors_replace_stale_results_without_exposing_input
+    self.assertIn("本次运行失败", report)
+AssertionError: '本次运行失败' not found in 'OLD_SUCCESS'
+
+======================================================================
+FAIL: test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) (reason='invalid_collection')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/qa3-hist-3cf4e34-CK6fub/agent_bridge/test_agent_bridge.py", line 1920, in test_fatal_input_errors_replace_stale_results_without_exposing_input
+    self.assertIn("本次运行失败", report)
+AssertionError: '本次运行失败' not found in 'OLD_SUCCESS'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.268s
+
+FAILED (failures=7)
+OLD_3cf4e34_EXIT=1
+--- Run same test against FIXED d2c975f (expect PASS) ---
+test_fatal_input_errors_replace_stale_results_without_exposing_input (test_agent_bridge.CommandTests.test_fatal_input_errors_replace_stale_results_without_exposing_input) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.265s
+
+OK
+--- Inspect M6 commits (9100fbc..f17bc13) & full 25-commit log ---
+f17bc13 | 2026-12-27T09:44:44+08:00 | Komorebi-GZM <487692675@qq.com> | docs(product): 规划抖音邀请准备场景与对照试点
+1318563 | 2026-12-27T09:43:43+08:00 | Komorebi-GZM <487692675@qq.com> | docs(handoff): 说明双入口接入、重试分工与真实自查
+25de30c | 2026-12-27T09:42:29+08:00 | Komorebi-GZM <487692675@qq.com> | docs(contracts): 补齐邀请历史异常与等待重试时的排重说明
+9100fbc | 2026-12-27T00:53:58+08:00 | Komorebi-GZM <487692675@qq.com> | docs(cli): 说明命令、退出码、复验步骤和样例实测范围
+7767947 | 2026-12-27T00:52:40+08:00 | Komorebi-GZM <487692675@qq.com> | chore(outputs): 收录默认样例生成的两套报告和错误日志
+d2c975f | 2026-12-27T00:51:53+08:00 | Komorebi-GZM <487692675@qq.com> | fix(cli): 输入损坏时刷新失败报告并脱敏退出
+3cf4e34 | 2026-12-27T00:50:14+08:00 | Komorebi-GZM <487692675@qq.com> | feat(cli): 按五类生成报告与逐行错误日志并隔离自定义输出
+99c4020 | 2026-12-27T00:43:50+08:00 | Komorebi-GZM <487692675@qq.com> | fix(workflow): 用稳定定位符隔离敏感标识并区分同名对象
+0bd330b | 2026-12-27T00:39:09+08:00 | Komorebi-GZM <487692675@qq.com> | fix(tools): 隔离适配器返回的畸形计划行与响应类型
+d681ccb | 2026-12-27T00:35:16+08:00 | Komorebi-GZM <487692675@qq.com> | feat(workflow): 顺序处理数据问题、工具场景和历史邀请
+481bcd5 | 2026-12-27T00:34:10+08:00 | Komorebi-GZM <487692675@qq.com> | feat(workflow): 以分行证据生成分类、草稿与脱敏错误
+1ae85b5 | 2026-12-27T00:31:34+08:00 | Komorebi-GZM <487692675@qq.com> | feat(tools): 在可替换的工具调用前校验参数和授权
+f94a27c | 2026-12-27T00:29:39+08:00 | Komorebi-GZM <487692675@qq.com> | feat(history): 按执行证据解释邀请状态与指定批次
+66004a5 | 2026-12-27T00:24:05+08:00 | Komorebi-GZM <487692675@qq.com> | feat(invitation): 暂停项目丢失或重试状态不明的达人邀请
+8ee73ef | 2026-12-27T00:16:43+08:00 | Komorebi-GZM <487692675@qq.com> | feat(invitation): 按历史记录可核实的项目范围隔离邀请计划
+3988d95 | 2026-12-27T00:11:31+08:00 | Komorebi-GZM <487692675@qq.com> | feat(invitation): 按可信项目数据逐行规划并执行两级批量限制
+5456134 | 2026-12-27T00:09:58+08:00 | Komorebi-GZM <487692675@qq.com> | feat(screening): 按受控条件筛选并稳定排列达人
+9644cc2 | 2026-12-27T00:08:13+08:00 | Komorebi-GZM <487692675@qq.com> | feat(negotiation): 区分议价数量对齐与有内容可供起草
+8181d14 | 2026-12-27T00:00:04+08:00 | Komorebi-GZM <487692675@qq.com> | test(fixtures): 用双平台样例覆盖邀请历史与四种模拟响应
+d4a1e62 | 2026-12-26T23:58:32+08:00 | Komorebi-GZM <487692675@qq.com> | feat(fixtures): 按场景绑定模拟响应并保留可核对的报价条目
+6609eb8 | 2026-12-26T23:57:15+08:00 | Komorebi-GZM <487692675@qq.com> | feat(fixtures): 分离达人公开字段与服务端邮箱并识别待重试邀请
+74f1899 | 2026-12-26T23:55:54+08:00 | Komorebi-GZM <487692675@qq.com> | feat(fixtures): 读取固定业务时钟并隔离无效项目和冲突主键
+6bd2242 | 2026-12-26T23:46:54+08:00 | Komorebi-GZM <487692675@qq.com> | docs(contracts): 定义三项受控工具和基于证据的输出契约
+a746ad0 | 2026-12-26T23:42:38+08:00 | Komorebi-GZM <487692675@qq.com> | docs(requirements): 拆解达人合作需求并明确人工确认边界
+172a314 | 2026-12-26T23:28:27+08:00 | Komorebi-GZM <487692675@qq.com> | chore(repo): 初始化答卷仓库并保留两份交付日志
+--- git diff --check 172a314..f17bc13 ---
+[PASS] git diff --check clean
