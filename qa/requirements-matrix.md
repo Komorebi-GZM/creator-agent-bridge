@@ -9,7 +9,7 @@
 >    - `OPTIONAL`：原题标注可选（如加分题）或工程最佳实践（如 Git 原子提交规范）。
 > 2. 验收状态严格绑定被测 Commit SHA：
 >    - **QA-1（`6bd2242`）**：已完成第 1、2 题需求与契约独立审查，见 [qa-1-6bd2242-report.md](./findings/qa-1-6bd2242-report.md)。
->    - **QA-2 预合入（`9100fbc`，`feat/cli-delivery`）**：已完成第 3 题隔离黑盒对抗测试与门禁检查（尚未合入 `main`，待合入后复测），见 [qa-2-9100fbc-premerge-report.md](./findings/qa-2-9100fbc-premerge-report.md)。
+>    - **QA-2（`9100fbc`，正式主干交接 ZIP）**：已完成第 3 题隔离黑盒对抗测试与门禁检查（`main` 与 `origin/main` 已同步），见 [qa-2-9100fbc-report.md](./findings/qa-2-9100fbc-report.md)。
 >    - 第 4 题、加分题及最终 Public 公开性交付项尚未到达对应阶段，仍如实标记为 `未执行`。
 
 ---
@@ -19,12 +19,12 @@
 | Requirement ID | 原题位置 | 原始要求 | 要求类型 | 验收方法 | 风险等级 | 测试用例编号 | 验收结果 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `REQ-DEL-001` | 提交方式 / 仓库要求 | 提交一个 GitHub 公开（Public）仓库链接，评阅人无需登录即可访问；不接受私有仓库、网盘或纯贴代码 | `MUST` | 最终交付前核查（人工核验公开可见性） | P0 | `TC-DOC-01` | 未执行（当前 Private 返回 404，待 M8 转 Public 复验） |
-| `REQ-DEL-002` | 仓库要求 | 固定目录结构：`answer.md`、`agent_bridge/{agent_bridge.py, fixtures/fixtures.json, test_agent_bridge.py, README.md, report.md, errors.log}`、根目录 `report.md`、`errors.log` | `MUST` | 自动脚本结构校验（`check_delivery_gates.py`） | P0 | `TC-LOG-01` | 预合入通过（`9100fbc`） |
-| `REQ-DEL-003` | 仓库要求 | 根目录 `report.md` 与 `agent_bridge/report.md` 内容一致；根目录 `errors.log` 与 `agent_bridge/errors.log` 内容一致 | `MUST` | 逐字节 SHA-256 比对 | P1 | `TC-LOG-02` | 预合入通过（`9100fbc`） |
-| `REQ-DEL-004` | 仓库要求 | README 写明运行命令、依赖、实测输出，以及哪些结论是自己跑出来或核对过的 | `MUST` | 人工审阅 + 在隔离 Python 3.12 环境按 README 命令复现 | P1 | `TC-DOC-02` | 预合入通过（`9100fbc`） |
-| `REQ-DEL-005` | 仓库要求 | 仓库中不得包含密钥、Token、会话凭据或 `.env` 文件；提交前用 `git status` 确认未提交敏感文件 | `MUST` | 静态密钥扫描 + 全量 `git log` 历史扫描 | P0 | `TC-SEC-01`, `TC-SEC-02` | 预合入通过（`9100fbc`） |
+| `REQ-DEL-002` | 仓库要求 | 固定目录结构：`answer.md`、`agent_bridge/{agent_bridge.py, fixtures/fixtures.json, test_agent_bridge.py, README.md, report.md, errors.log}`、根目录 `report.md`、`errors.log` | `MUST` | 自动脚本结构校验（`check_delivery_gates.py`） | P0 | `TC-LOG-01` | 通过（QA-2 `9100fbc`） |
+| `REQ-DEL-003` | 仓库要求 | 根目录 `report.md` 与 `agent_bridge/report.md` 内容一致；根目录 `errors.log` 与 `agent_bridge/errors.log` 内容一致 | `MUST` | 逐字节 SHA-256 比对 | P1 | `TC-LOG-02` | 通过（QA-2 `9100fbc`） |
+| `REQ-DEL-004` | 仓库要求 | README 写明运行命令、依赖、实测输出，以及哪些结论是自己跑出来或核对过的 | `MUST` | 人工审阅 + 在隔离 Python 3.12 环境按 README 命令复现 | P1 | `TC-DOC-02` | 通过（QA-2 `9100fbc`） |
+| `REQ-DEL-005` | 仓库要求 | 仓库中不得包含密钥、Token、会话凭据或 `.env` 文件；提交前用 `git status` 确认未提交敏感文件 | `MUST` | 静态密钥扫描 + 全量 `git log` 历史扫描 | P0 | `TC-SEC-01`, `TC-SEC-02` | 通过（QA-2 `9100fbc`） |
 | `REQ-DEL-006` | 邮件回复格式 | 直接回复原邮件同一话题；主题 `[笔试答卷] 技术实习生（AI Agent 研发工具方向）-姓名`；正文仅含仓库链接与声明，不放答案或大段代码 | `MUST` | 发信前人工核对（若研发方提供邮件草稿一并审阅） | P2 | `TC-DOC-03` | 未执行（待 M8） |
-| `REQ-DEL-007` | 邮件正文声明 | 仓库中的代码、测试与输出由本人实际运行并核对，未改写运行输出 | `MUST` | 隔离重跑对比仓库中 `report.md`/`errors.log`/README 实测输出与实跑结果 | P0 | `TC-DET-01`, `TC-DOC-02` | 预合入通过（`9100fbc`；最终须由提交人本人复跑） |
+| `REQ-DEL-007` | 邮件正文声明 | 仓库中的代码、测试与输出由本人实际运行并核对，未改写运行输出 | `MUST` | 隔离重跑对比仓库中 `report.md`/`errors.log`/README 实测输出与实跑结果 | P0 | `TC-DET-01`, `TC-DOC-02` | 通过（QA-2 `9100fbc`；最终须由提交人本人复跑） |
 | `REQ-DEL-008` | 仓库要求（固定目录） | 公开答卷仓库顶层是否排除 `problems/` 等外层管理文件以严格贴合固定目录结构 | `AMBIGUOUS` | 决策确认 + 目录扫描 | P2 | `TC-LOG-01` | 通过（D02 独立仓库已隔离，仅含 `.gitignore` + 固定 9 文件） |
 
 ---
@@ -86,17 +86,17 @@
 
 | Requirement ID | 原题位置 | 原始要求 | 要求类型 | 验收方法 | 风险等级 | 测试用例编号 | 验收结果 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `REQ-Q3-001` | 三.第3题 | 实现命令行工具 `agent_bridge`，读取本地 `fixtures/fixtures.json`（达人、项目、报价线程、逐行邀请结果） | `MUST` | Python 3.12 隔离运行 + fixtures 数据覆盖核查 | P0 | `TC-NORM-04` | 预合入通过（`9100fbc`） |
-| `REQ-Q3-002` | 三.第3题 | 调用可 mock 的 `call_tool(tool_name, params)`，预留真实 HTTPS 替换位，不硬编码密钥 | `MUST` | 代码审查 + mock 注入测试 + 密钥静态扫描 | P0 | `TC-SEC-01`, `TC-ERR-03`, `TC-ERR-04` | 预合入通过（`9100fbc`，含 P3 `ISS-009`） |
-| `REQ-Q3-003` | 三.第3题 | 实现 `filter_creators(creators, criteria)`：按规则过滤（`hasContact` 必为 true），稳定排序 | `MUST` | 黑盒筛选与稳定排序对抗测试 | P1 | `TC-NORM-01`, `TC-BOUND-05`, `TC-TYPE-01`, `TC-DET-02` | 预合入通过（`9100fbc`） |
-| `REQ-Q3-004` | 三.第3题 | 实现 `plan_invite_batch(creators, project)`：按去重邮箱计 `200` 上限，输出每行计划状态，不接受/输出自定义邮箱 | `MUST` | 边界/重复/禁自定义邮箱对抗测试 | P1 | `TC-NORM-02`, `TC-BOUND-01`~`TC-BOUND-04`, `TC-DUP-01`~`TC-DUP-03`, `TC-AUTH-01` | 预合入通过（`9100fbc`，含 P2 `ISS-005`、P3 `ISS-010`） |
-| `REQ-Q3-005` | 三.第3题 | 实现 `check_negotiation_items(items, deliverables)`：只校验对齐，不写操作 | `MUST` | 对齐/失配/无副作用测试 | P1 | `TC-NORM-03`, `TC-BOUND-06`, `TC-AUTH-03` | 预合入通过（`9100fbc`） |
-| `REQ-Q3-006` | 三.第3题 | 按第 2 题 `category` 分组输出 `report.md`（对象标识 / 分类 / 证据 / 建议下一步） | `MUST` | 报告结构与字段覆盖核验 | P1 | `TC-NORM-04`, `TC-LOG-03` | 预合入通过（`9100fbc`） |
-| `REQ-Q3-007` | 三.第3题 | `skipped/duplicate` 不得写「已发送」；`drain_budget_exceeded` 须标明「需重试」（语义一致即可） | `MUST` | 自动化语义正则 + 人工上下文审查 | P0 | `TC-SEM-02`, `TC-SEM-03` | 预合入通过（`9100fbc`，含 P2 `ISS-006`） |
-| `REQ-Q3-008` | 三.第3题 | 缺字段、JSON 解析失败、`429`、`401/403` 四类异常分别隔离记入 `errors.log`，单条失败不中断 | `MUST` | 四类异常注入 + 局部失败不中断测试 | P1 | `TC-ERR-01`~`TC-ERR-05`, `TC-LOG-04` | 预合入通过（`9100fbc`，含 P2 `ISS-008`） |
-| `REQ-Q3-009` | 三.第3题 | 同输入连跑两次 `report.md` 完全一致 | `MUST` | 隔离环境下连续运行 2 次并做 SHA-256 与 `diff` 校验 | P1 | `TC-DET-01` | 预合入通过（`9100fbc`，2.1s 间隔一致） |
-| `REQ-Q3-010` | 三.第3题 | 写 `≥6` 个单测 | `MUST` | 静态计数 + 隔离 Python 3.12 实跑 + 断言有效性审查（拒绝空壳测试） | P1 | `TC-NORM-05` | 预合入通过（`9100fbc`，113/113 通过） |
-| `REQ-Q3-011` | 三.第3题 | README 含运行命令、依赖、输出示例和实测结果 | `MUST` | 文档核验 + 逐条按 README 执行验证 | P1 | `TC-DOC-02` | 预合入通过（`9100fbc`） |
+| `REQ-Q3-001` | 三.第3题 | 实现命令行工具 `agent_bridge`，读取本地 `fixtures/fixtures.json`（达人、项目、报价线程、逐行邀请结果） | `MUST` | Python 3.12 隔离运行 + fixtures 数据覆盖核查 | P0 | `TC-NORM-04` | 通过（QA-2 `9100fbc`） |
+| `REQ-Q3-002` | 三.第3题 | 调用可 mock 的 `call_tool(tool_name, params)`，预留真实 HTTPS 替换位，不硬编码密钥 | `MUST` | 代码审查 + mock 注入测试 + 密钥静态扫描 | P0 | `TC-SEC-01`, `TC-ERR-03`, `TC-ERR-04` | 通过（QA-2 `9100fbc`，含 P3 `ISS-009`） |
+| `REQ-Q3-003` | 三.第3题 | 实现 `filter_creators(creators, criteria)`：按规则过滤（`hasContact` 必为 true），稳定排序 | `MUST` | 黑盒筛选与稳定排序对抗测试 | P1 | `TC-NORM-01`, `TC-BOUND-05`, `TC-TYPE-01`, `TC-DET-02` | 通过（QA-2 `9100fbc`） |
+| `REQ-Q3-004` | 三.第3题 | 实现 `plan_invite_batch(creators, project)`：按去重邮箱计 `200` 上限，输出每行计划状态，不接受/输出自定义邮箱 | `MUST` | 边界/重复/禁自定义邮箱对抗测试 | P1 | `TC-NORM-02`, `TC-BOUND-01`~`TC-BOUND-04`, `TC-DUP-01`~`TC-DUP-03`, `TC-AUTH-01` | 通过（QA-2 `9100fbc`，含 P2 `ISS-005`、P3 `ISS-010`） |
+| `REQ-Q3-005` | 三.第3题 | 实现 `check_negotiation_items(items, deliverables)`：只校验对齐，不写操作 | `MUST` | 对齐/失配/无副作用测试 | P1 | `TC-NORM-03`, `TC-BOUND-06`, `TC-AUTH-03` | 通过（QA-2 `9100fbc`） |
+| `REQ-Q3-006` | 三.第3题 | 按第 2 题 `category` 分组输出 `report.md`（对象标识 / 分类 / 证据 / 建议下一步） | `MUST` | 报告结构与字段覆盖核验 | P1 | `TC-NORM-04`, `TC-LOG-03` | 通过（QA-2 `9100fbc`） |
+| `REQ-Q3-007` | 三.第3题 | `skipped/duplicate` 不得写「已发送」；`drain_budget_exceeded` 须标明「需重试」（语义一致即可） | `MUST` | 自动化语义正则 + 人工上下文审查 | P0 | `TC-SEM-02`, `TC-SEM-03` | 通过（QA-2 `9100fbc`，含 P2 `ISS-006`） |
+| `REQ-Q3-008` | 三.第3题 | 缺字段、JSON 解析失败、`429`、`401/403` 四类异常分别隔离记入 `errors.log`，单条失败不中断 | `MUST` | 四类异常注入 + 局部失败不中断测试 | P1 | `TC-ERR-01`~`TC-ERR-05`, `TC-LOG-04` | 通过（QA-2 `9100fbc`，含 P2 `ISS-008`） |
+| `REQ-Q3-009` | 三.第3题 | 同输入连跑两次 `report.md` 完全一致 | `MUST` | 隔离环境下连续运行 2 次并做 SHA-256 与 `diff` 校验 | P1 | `TC-DET-01` | 通过（QA-2 `9100fbc`，2.1s 间隔一致） |
+| `REQ-Q3-010` | 三.第3题 | 写 `≥6` 个单测 | `MUST` | 静态计数 + 隔离 Python 3.12 实跑 + 断言有效性审查（拒绝空壳测试） | P1 | `TC-NORM-05` | 通过（QA-2 `9100fbc`，113/113 通过） |
+| `REQ-Q3-011` | 三.第3题 | README 含运行命令、依赖、输出示例和实测结果 | `MUST` | 文档核验 + 逐条按 README 执行验证 | P1 | `TC-DOC-02` | 通过（QA-2 `9100fbc`） |
 
 ---
 

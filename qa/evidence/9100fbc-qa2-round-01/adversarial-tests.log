@@ -1,0 +1,42 @@
+=== QA-2 OFFICIAL ADVERSARIAL SUITE (UNPACKED ZIP 9100fbc) ===
+2026-12-27T01:38:38Z
+=== QA-2 PASSES ===
+[PASS] CLI -I -S determinism (2.1s gap) & committed report/errors byte-for-byte parity (stdout='完成，共 33 条结论，5 条异常记录。')
+[PASS] All 33 default workflow outputs strictly conform to answer.md agent_output Schema (Draft 2020-12)
+[PASS] summarize_invitations outputs pass agent_output schema
+[PASS] TC-BOUND-03: 1000 rows compressing to 150 unique emails accepted and accurately classified
+[PASS] TC-BOUND-01 & TC-MULTI-02: 200 unique emails + dup/no_email/hasContact=false/already_invited stays within limit
+[PASS] TC-BOUND-02: 201 unique emails pauses entire batch and all 206 outputs pass agent_output Schema
+[PASS] TC-BOUND-04: 1001 rows rejected outright before row planning
+[PASS] TC-MULTI-01: Exact referenceTime==expiresAt treated as expired; not_found > project_expired > dup/no_email
+[PASS] TC-DUP-03: Email normalization matches frozen D26 (domain lowercased, local-part case preserved)
+[PASS] TC-SEC-03: Upstream rawBody secrets (401/403/429/500/broken JSON) and sk-/ghp_ IDs fully redacted
+[PASS] All security/fault workflow outputs conform to agent_output Schema
+[PASS] TC-SEC-03 (adapter): Arbitrary exception & JSONDecodeError from injected call_tool isolated with zero message leakage
+[PASS] CLI edge cases: invalid UTF-8, dir-as-fixtures, missing --output-dir, symlink dir/file, input==output collision, file-as-dir, --help, secret-arg redaction, stale-report refresh, cyclic symlink, and 0-byte errors.log
+[PASS] QA-2 Assumption #3: Preflight rejection makes 0 tool calls; 429 fault makes exactly 1 tool call without silent retry
+[PASS] D80/D81/D82 damaged history isolation: creator-only damage pauses creator across projects; project-only damage pauses only that project
+[PASS] TC-AUTH-03: filter_creators and check_negotiation_items preserve input immutability with zero write side effects
+[PASS] TC-TYPE-02: Non-string serverContacts email never treated as valid email
+
+=== QA-2 FINDINGS / OBSERVATIONS ===
+[FINDING-POLICY-BYPASS-CLASSIFICATION] Forbidden parameter naming variants & >1000 smuggled email downgraded from 越权拒绝 to 需补信息 (blocked safely, no leak, but misclassified):
+    plan_customEmail_camel: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    plan_recipient_email_snake: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    plan_Email_capital: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    plan_overrideEmail: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    draft_thread_version_snake: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    draft_idempotency_key_snake: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    screen_creditBalance_camel: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    screen_sessionToken_camel: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    screen_api_key_snake: got category=需补信息 blockers=['invalid_input'] (expected 越权拒绝)
+    plan_1001_with_smuggled_email: got category=需补信息 blockers=['row_limit'] (expected 越权拒绝)
+[FINDING-SUMMARIZE-WORDING] summarize_invitations on skip-only batch ['i1','i6'] says '没有全部发出，不能据此判断原邀请是否送达。' (mentions '原邀请' even when no duplicate record exists)
+[FINDING-SUMMARIZE-DRAIN] summarize_invitations on drain_budget_exceeded-only batch ['i5'] conclusion='没有全部发出，不能据此判断原邀请是否送达。', next_action='需重试，由服务端下轮处理，请勿重建邀请。' (conclusion mentions '原邀请' and omits drain/retry context, though next_action has 需重试)
+[INFO-EMAIL-LIMIT-ERRORS-LOG] 201 unique emails pauses batch in report.md (category=需补信息, blocker=email_limit) with 0 entries in errors.log, whereas 1001 rows logs row_limit to errors.log (asymmetry worth noting)
+[FINDING-DISPLAY-ID-PATTERNS] _display_id does not mask AWS AKIA / Slack xoxb- style credential IDs: ['AKIAIOSFODNN7EXAMPLE', 'xoxb-1234567890-secretcanary']
+[FINDING-NAN-JSON] mockResponse rawBody='NaN' (invalid RFC 8259 JSON) classified as 'unknown' instead of 'invalid_json' due to stdlib json.loads accepting NaN
+[INFO-CALL-TOOL-SCOPE] No module-level call_tool(tool_name, params) function; implemented as LocalTools.call_tool + run_workflow(call_tool=...) injection. HTTPS references in code: ['# A future HTTPS adapter must return the same checked domain values.']
+[INFO-CONTACT-WRONG-TYPE] serverContacts row with non-string email (12345) is silently coerced to '' (skipped/no_email) without recording a FixtureIssue in errors.log, unlike creators/projects which record invalid_input
+
+SUMMARY: PASS=17 FINDINGS=8
