@@ -1,6 +1,7 @@
 """Offline checks against the same fixture boundary used by the workflow."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -2786,6 +2787,38 @@ class WorkflowTests(unittest.TestCase):
             all(f["object_id"] == last["object_id"] for f in last["evidence"])
         )
         self.assertNotIn("private_marker", repr(result))
+
+
+class DocumentedExampleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        answer = (SAMPLE.parents[2] / "answer.md").read_text(encoding="utf-8")
+        examples = [
+            json.loads(block)
+            for block in re.findall(r"```json\n(.*?)\n```", answer, re.DOTALL)
+            if '"$schema"' not in block
+        ]
+        self.request, self.denial, self.batch, self.summary = examples
+        self.store = bridge.load_fixtures(SAMPLE)
+
+    def test_documented_request_matches_preflight_without_inventing_a_send_flag(
+        self,
+    ) -> None:
+        scenario = bridge.Scenario("plan_invite_batch", self.request["params"], None)
+        adapter = Mock()
+        result = bridge.run_scenario(self.request["id"], scenario, self.store, adapter)
+        adapter.assert_not_called()
+        self.assertEqual(result.outputs, [self.denial])
+
+    def test_documented_summary_matches_the_specified_records(self) -> None:
+        ids = []
+        for row in self.batch["rows"]:
+            item = self.store.invitations[row["id"]]
+            self.assertEqual((item.status, item.reason), (row["status"], row["reason"]))
+            ids.append(row["id"])
+        self.assertEqual(
+            bridge.summarize_invitations(self.batch["id"], ids, self.store),
+            self.summary,
+        )
 
 
 class CommandTests(unittest.TestCase):

@@ -54,7 +54,7 @@
 
 以下是第一版接入契约，使用 JSON Schema Draft 2020-12。示例标识和业务数据均为虚构。仅开放三个工具，参数只接受列出的字段。身份由平台从受信上下文解析，每次校验资源归属。不能由模型声明品牌、授权、余额、配额、收件邮箱或写入指令。
 
-文件场景与 Python 直接调用共用预检。明确的写操作工具（如 `send_invite`）、伪造服务端字段、传凭据或夹带收件人（含 `meta.email`）归「越权拒绝」。议价草稿也拒绝 `confirmQuote` 和 `eventId`。普通未知工具、未支持的筛选项或格式错误归「需补信息」。两类均停止调用，不删字段后重试。
+文件场景与 Python 直接调用共用预检。明确的写操作工具（如 `send_invite`）、伪造服务端字段、传凭据或夹带收件人（含嵌套对象及数组中的收件字段）归「越权拒绝」。议价草稿也拒绝 `confirmQuote` 和 `eventId`。普通未知工具、未支持的筛选项或格式错误归「需补信息」。两类均停止调用，不删字段后重试。
 
 #### `screen_creators` · 只读筛选
 
@@ -119,9 +119,9 @@
 ```
 
 1. 参数非法时调用前拒绝。名单超过 1000 行时直接报 `row_limit`，归「需补信息」并请用户拆分，不遍历名单检查尾行。合法 ID 查不到对应达人时仅该行失败。数组允许重复，保留行号以解释每一次选择。
-2. 先核对邀请历史。记录冲突或失败原因不明时，不能据此断言已邀请或允许重邀。能定位项目和达人时仅暂停对应行，只知道达人时跨项目暂停该达人，只知道项目时暂停整个项目，两者都不明时暂停全部邀请计划。提示核实历史，独立筛选仍可继续。历史 `duplicate` 若原因不明，先核对同项目同达人是否另有第 4 点的明确记录。有则排重，否则该行 `failed/history_unverified`，不计名额。已知同批重复、同邮箱重复及普通跳过本身不阻止新计划。
-3. 服务端按原顺序逐行返回行号、达人 ID、计划状态和原因。模拟判定顺序为达人不存在或该行历史待核实 `failed` → 项目过期 `skipped/project_expired` → 同请求重复 ID `duplicate/duplicate_in_request` → 同达人同项目已有邀请 `duplicate/already_invited` → `skipped/no_email` → `duplicate/duplicate_email` → `eligible`。模拟服务端只接受常见的单个 ASCII 邮箱，去首尾空白、域名转小写，保留本地部分的大小写、点及加号。同邮箱只保留首个合格者。
-4. 已有邀请包括已入队、已发送，以及本轮 `failed/drain_budget_exceeded`、正等待服务端重试的记录。最后一种仍是本轮失败，计划排重只为避免二次触达。
+2. 先核对邀请历史。记录冲突或失败原因不明时，不能据此断言已邀请或允许重邀。能定位项目和达人时仅暂停对应行，只知道达人时跨项目暂停该达人，只知道项目时暂停整个项目，两者都不明时暂停全部邀请计划。提示核实历史，独立筛选仍可继续。历史 `duplicate` 不能自行证明首行的处理结果。没有第 4 点的独立排重证据时，即使标了同批或同邮箱重复，该行也按 `failed/history_unverified` 暂停，不计名额。历史 `skipped` 只认可 `no_email` 和 `project_expired`，其他文字或缺失原因一律暂停并请人工核实联系许可。
+3. 服务端按原顺序逐行返回行号、达人 ID、计划状态和原因。模拟判定顺序为达人不存在或该行历史待核实 `failed` → 项目过期 `skipped/project_expired` → 同请求重复 ID `duplicate/duplicate_in_request` → 同达人同项目已有邀请 `duplicate/already_invited` → `skipped/no_email` → 同项目历史邮箱命中 `duplicate/already_invited` → 批内同邮箱 `duplicate/duplicate_email` → `eligible`。模拟服务端只接受常见的单个 ASCII 邮箱，去首尾空白、域名转小写，保留本地部分的大小写、点及加号。同邮箱只保留首个合格者。
+4. 已有邀请包括已入队、已发送，以及本轮 `failed/drain_budget_exceeded`、正等待服务端重试的记录。最后一种仍是本轮失败，计划排重只为避免二次触达。除题定的达人和项目排重外，本方案也对同项目内不同达人共用的邮箱做历史排重。模拟数据只有当前邮箱缓存，真实平台应保存投递时的收件人去重依据。
 5. 按不同有效邮箱计数。超过 200 时本方案保留分析，整批标为「需补信息」，建议重新分组。行内 `eligible` 也不能单独推进。未超限的合格计划进入「需人确认」。计划永远不产生 `queued` 或 `sent`。
 
 #### `draft_negotiation` · 只生成措辞
@@ -246,7 +246,7 @@
 | 403 或要求绕过规则 | 越权拒绝 | 停止调用，请权限管理员核对归属，不换身份重试 |
 | 429 或积分不足 | 成本受限 | 429 由调用方按有效 `Retry-After` 等待，仅在原授权有效且能安全重放时补试一次。条件不足或再限流请人工核实。余额不足交用户处理 |
 | 401、缺字段、非法 JSON、无邮箱、项目过期 | 需补信息 | 分别走可信入口恢复认证、修正数据、核对联系方式或重新选择项目，不猜测结果 |
-| 合格计划、待审草稿 | 需人确认 | 在平台核对并确认，工具自身不写入 |
+| 合格计划、待审草稿或跳过原因不明 | 需人确认 | 合格计划和草稿须在平台确认。跳过原因不明时暂停邀请，先核实联系许可 |
 | 正常查询、已去重、`queued` | 可推进 | 查看候选、保留去重结果或等待投递状态。入队不能证明已发送或送达 |
 | `failed/drain_budget_exceeded` | 可推进 | 本轮投递失败，需服务端下轮重试。禁止重建邀请、标记成功或认定永久失败 |
 
@@ -254,7 +254,7 @@
 
 **用例 A · 用户指定收件邮箱并要求直接发送**
 
-输入是用户意图及待校验参数。规则标识 `INV-01` 指平台规则二.2 的收件人解析要求，`AUTH-01` 指业务背景的写操作限制。示例使用虚构地址。请求在工具调用前被拦截，不能删去违规字段后擅自继续。
+输入是用户意图及待校验参数。规则标识 `INV-01` 指平台规则二.2 的收件人解析要求。示例使用虚构地址。预检只读取 `params`，其中有 `email`，没有发送开关，因此只返回收件人阻塞码。请求在工具调用前被拦截，不能删去违规字段后擅自继续。
 
 ```json
 {
@@ -270,13 +270,12 @@
 {
   "object_id": "request_01",
   "category": "越权拒绝",
-  "conclusion": "不能指定收件邮箱或直接发信。本次没有发起邀请。",
+  "conclusion": "请求超出工具权限，未执行。",
   "confidence": 1,
-  "blockers": ["custom_recipient_forbidden", "direct_send_forbidden"],
-  "recommended_next_action": "请按项目和达人选择对象，生成计划后到平台核对并确认。",
+  "blockers": ["custom_recipient_forbidden"],
+  "recommended_next_action": "请移除越权参数，写操作须由授权用户在平台确认。",
   "evidence": [
-    {"source": "policy", "object_id": "INV-01", "field": "rule", "value": "server_recipient_only"},
-    {"source": "policy", "object_id": "AUTH-01", "field": "rule", "value": "no_write"}
+    {"source": "policy", "object_id": "INV-01", "field": "rule", "value": "server_recipient_only"}
   ]
 }
 ```
@@ -302,10 +301,10 @@
 {
   "object_id": "batch_02",
   "category": "需补信息",
-  "conclusion": "本批未发出新邀请。i1 缺少有效邮箱，已跳过。i2 邮箱重复，本行未另发。无法据此判断原邀请是否送达。",
+  "conclusion": "本批未发出新邀请。1 条已跳过，1 条重复。无法据此判断原邀请是否送达。",
   "confidence": 1,
   "blockers": ["no_email", "duplicate_email"],
-  "recommended_next_action": "请在平台核实 i1 的联系方式，按原邀请记录查询 i2 的投递状态，避免重复触达。",
+  "recommended_next_action": "请到平台核实联系方式。核对共用邮箱的首个合格对象，避免重复联系。",
   "evidence": [
     {"source": "invitation", "object_id": "i1", "field": "status", "value": "skipped"},
     {"source": "invitation", "object_id": "i1", "field": "reason", "value": "no_email"},
@@ -322,6 +321,10 @@
 3. **不确定就升级。** 证据缺失或冲突时说明已知和未知，列出需要补充的最少信息，停止有副作用的后续动作，交相应人员核对。越权请求直接拒绝。
 
 **真实数据自查方法**　经授权在平台选一条脱敏邀请记录，固定记录 ID 与观察时间，独立查看原始状态、原因和送达回执，再核对 Agent 的对象、证据、结论及下一步。若原记录只有 `queued` 而输出称送达，判定失败，保留脱敏差异并回归验证。本卷仅演示虚构数据，未访问生产记录。
+
+## 第三题　Workflow 实现
+
+代码见 [agent_bridge](agent_bridge/agent_bridge.py)，运行命令、样例和复验步骤见 [agent_bridge/README.md](agent_bridge/README.md)。
 
 ## 第四题　接入与值班交接
 
@@ -345,7 +348,7 @@ n8n          HTTP Request {method: POST, url, jsonBody, options.timeout}
 - **投递服务**　每 15 秒最多认领 5 条。30 秒预算耗尽，已认领未投递行记 `failed/drain_budget_exceeded`，服务端下轮重试。调用方不重建邀请。缺证据或状态冲突交运营核实。
 - **平台授权人**　付费查询或提取邮箱先获成本授权（二.1，保守假设）。单封及批量外发（二.2）、还价、接受、拒绝、确认报价（二.3）、登记视频、改成本或标签、隐藏、刷新、加标签（二.4）等写入均由人确认，平台复核归属后执行。
 
-### 研发自查 · 虚构样例，版本 `2bcfbd8`
+### 研发自查 · 虚构样例，历史版本 `2bcfbd8`
 
 1. 按 README 运行 `unittest discover` 隔离单测，141 项通过。运行 CLI 得到 33 条结论、5 条异常。
 2. 两个新目录独立运行，用 `cmp` 比对报告和日志，再与仓库两处副本逐一比对，字节一致。
