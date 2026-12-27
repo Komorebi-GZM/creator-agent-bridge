@@ -168,6 +168,9 @@ def _response(row: Row) -> MockResponse:
     status, retry, body = row["status"], row.get("retryAfter"), row.get("rawBody")
     if type(status) is not int or not 100 <= status <= 599:
         raise FixtureError("invalid_input")
+    if status in (401, 403, 429):
+        delay = retry if status == 429 and type(retry) is int and retry >= 0 else None
+        return MockResponse(status, delay, None)
     if retry is not None and (type(retry) is not int or retry < 0):
         raise FixtureError("invalid_input")
     if body is not None and not isinstance(body, str):
@@ -893,7 +896,7 @@ _FAILURES = {
     "http_429": (
         Category.COST,
         "配额预检受限。",
-        "调用方应按 Retry-After 在原授权内有限重试。",
+        "缺少有效的 Retry-After 秒数，调用方请停止重试并转人工核实。",
     ),
     "cost_authorization": (
         Category.REVIEW,
@@ -964,7 +967,10 @@ def _failure(key: str, params: Row, error: RuleError) -> WorkflowResult:
         retry = error.retry_after
         if status == 429 and type(retry) is int and retry >= 0:
             issue["retry_after"] = retry
-            action = f"至少等待 {retry} 秒。" + action
+            action = (
+                f"调用方按 Retry-After 至少等待 {retry} 秒。"
+                "仅在原授权有效且可安全重放时补试一次，否则或再限流请转人工。"
+            )
     elif code == "cost_authorization":
         facts.append(_fact("policy", "COST-01", "rule", code))
     elif code == "history_unverified":

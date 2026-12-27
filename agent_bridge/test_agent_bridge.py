@@ -337,11 +337,36 @@ class FixtureTests(unittest.TestCase):
         self.assertFalse(store.threads)
         self.assertEqual([e.row for e in store.issues], [1, 2])
 
+    def test_http_denial_and_quota_survive_unusable_optional_metadata(self) -> None:
+        for status in (401, 403, 429):
+            with self.subTest(status=status):
+                self.data["mockResponses"] = [
+                    {
+                        "responseId": "bad",
+                        "status": status,
+                        "retryAfter": False,
+                        "rawBody": {"detail": "private_marker"},
+                    }
+                ]
+                self.data["scenarios"] = [
+                    {
+                        "scenarioId": "one",
+                        "tool": "screen_creators",
+                        "params": {},
+                        "mockResponseId": "bad",
+                    }
+                ]
+                result = bridge.run_workflow(self.load())
+                self.assertEqual(
+                    result.errors, [{"object_id": "one", "reason": f"http_{status}"}]
+                )
+                self.assertNotIn("private_marker", repr(result))
+
     def test_invalid_fault_metadata_is_quarantined_without_exposing_body(self) -> None:
         self.data["mockResponses"] = [
             {"responseId": "a", "status": "429"},
-            {"responseId": "b", "status": 429, "retryAfter": True},
-            {"responseId": "c", "status": 429, "retryAfter": -1},
+            {"responseId": "b", "status": 200, "retryAfter": True},
+            {"responseId": "c", "status": 200, "retryAfter": -1},
             {"responseId": "d", "status": 200, "rawBody": {"debug": "private"}},
             {"responseId": "e", "status": 700},
         ]
@@ -1232,6 +1257,26 @@ class WorkflowTests(unittest.TestCase):
                 if code == "http_429":
                     self.assertEqual(result.errors[0]["retry_after"], 15)
                     self.assertIn("调用方", row["recommended_next_action"])
+
+    def test_quota_requires_valid_delay_and_safe_replay_without_retrying(self) -> None:
+        delays: list[Any] = [None, False, -1, "15", 0, 15]
+        for value in delays:
+            with self.subTest(delay=value):
+                call = Mock(return_value=bridge.MockResponse(429, value, None))
+                r = bridge.run_scenario(
+                    "s", self.store.scenarios["default"], self.store, call
+                )
+                call.assert_called_once()
+                action = r.outputs[0]["recommended_next_action"]
+                self.assertEqual(r.outputs[0]["category"], "成本受限")
+                if type(value) is int and value >= 0:
+                    self.assertEqual(r.errors[0]["retry_after"], value)
+                    self.assertIn("安全重放", action)
+                    self.assertIn("一次", action)
+                else:
+                    self.assertNotIn("retry_after", r.errors[0])
+                    self.assertIn("人工", action)
+                    self.assertNotIn("等待", action)
 
     def test_boundary_a_rejects_both_violations_without_echoing_recipient(self) -> None:
         call = Mock()
